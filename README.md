@@ -1,36 +1,44 @@
 # Hermes Mobile Look
 
-Add an iPhone-inspired layout to your existing Hermes Desktop. This unofficial extension adds **Settings → Appearance → Mobile look** to the redesigned interface. It starts off. Turn it on for a flat canvas, round controls, agent conversation trees and an expanding composer. The icon rail starts hidden. Use the gear above the chats to reach Settings, where you can bring the rail back.
+Give Hermes Desktop an iPhone-inspired sidebar and composer. Switch between the two layouts in **Settings → Appearance → Mobile look**.
 
-## Install on Apple Silicon
+## Install on an Apple Silicon Mac
 
-This private preview requires GitHub CLI access to this repository, Git, and an existing source-managed Hermes Desktop with working local build tools. Save your work and quit Desktop before installing. The build can take several minutes.
+This preview works with a Git checkout of Hermes Desktop at either supported revision below. It requires the existing Hermes build tools. While this repository is private, sign in to GitHub CLI with an account that has access.
+
+Save your work, quit Hermes Desktop and run this command in Terminal.
 
 ```bash
-gh repo clone thefullctx/hermes-mobile-look hermes-mobile-look && bash hermes-mobile-look/install.sh
+gh api -H 'Accept: application/vnd.github.raw+json' repos/thefullctx/hermes-mobile-look/contents/install.sh | bash
 ```
 
-Reopen your source-managed Hermes Desktop and switch on **Mobile look** in **Settings → Appearance**. Use the redesigned interface if you currently use Classic. Keep the cloned folder for removal.
+Reopen your source-managed Hermes Desktop. If you use Classic, switch to the redesigned interface first.
+
+- **Mobile look off** keeps the standard desktop appearance. This is the initial setting.
+- **Mobile look on** shows chats in a tree under each agent, followed by project folders. Group chats sit at the bottom. The composer expands as you type.
+- **Icon rail** starts hidden. Open Settings from the gear above the chats to bring it back.
+
+The switches take effect immediately. Turning Mobile look off leaves the extension installed.
 
 ## Compatibility
-
-The installer checks the exact Hermes source revision and requires a clean checkout. It applies a reversible source patch and invokes Hermes Desktop's own local build and signing process. It leaves local source changes in place, so remove the patch before updating Hermes. It does not patch a standalone DMG or create a separate app.
 
 | Hermes revision | Verification |
 | --- | --- |
 | `a6a705983d` | Packaged on Apple Silicon, toggle and rail verified in the app |
 | `5ed9f859d0` | Patch round trip and focused source tests |
 
-The default checkout is `~/.hermes/hermes-agent`. Set `HERMES_SOURCE` to select another supported checkout. Check compatibility without building with `bash hermes-mobile-look/install.sh --check`.
+The installer checks the exact source revision, verifies a SHA-256 checksum and applies a reversible patch to a clean checkout. It runs the Hermes local build and signing process, which can take several minutes. The patch stays in your source checkout. **Remove it before updating Hermes.** Standalone DMG installations are unsupported.
+
+The default checkout is `~/.hermes/hermes-agent`. Set `HERMES_SOURCE` to select another supported checkout. To check compatibility without building, append ` -s -- --check` after `bash` in the install command. You can also inspect [install.sh](install.sh) or run it from a local clone.
 
 ## Remove
 
-Switch Mobile look off, quit Hermes Desktop and run the following from the directory where you cloned this repo.
+Switch Mobile look off, quit Hermes Desktop and run this command.
 
 ```bash
-bash hermes-mobile-look/install.sh --uninstall
+gh api -H 'Accept: application/vnd.github.raw+json' repos/thefullctx/hermes-mobile-look/contents/install.sh | bash -s -- --uninstall
 ```
 
-Removal reverses the matching source patch and rebuilds Desktop. If you have edited patched files, review your changes before removal. A failed build triggers an attempt to reverse the source changes made by that run.
+Removal reverses the matching source patch and rebuilds Desktop. Review any edits to patched files before removal. If the build fails, the installer attempts to undo the source changes from that run.
 
-Based on [Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research. Distributed under the [MIT license](LICENSE).
+An unofficial extension for [Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research. Distributed under the [MIT license](LICENSE).
