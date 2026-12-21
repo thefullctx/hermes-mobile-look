@@ -318,8 +318,50 @@ index 0000000000..551aeefab3
 +
 +  return open
 +}
+diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.test.tsx b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.test.tsx
+index bce9f56aeb..3ce0f62938 100644
+--- a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.test.tsx
++++ b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.test.tsx
+@@ -6,7 +6,9 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
+ import { RootTooltipProvider } from '@/components/ui/tooltip'
+ import { en } from '@/i18n/en'
+ import { setSidebarShowArchived } from '@/store/layout'
++import { setMobileLook, setMobileRail } from '@/store/mobile-look'
+ import { setPortalSidebarStyle } from '@/store/portal-sidebar-style'
++import { $unreadFinishedSessionIds } from '@/store/session'
+ import { resetSidebarMessagingStateForTests } from '@/store/sidebar-messaging'
+ import { stubMenuDomApis } from '@/test/jsdom'
+ 
+@@ -36,6 +38,9 @@ beforeEach(() => {
+ 
+ afterEach(() => {
+   cleanup()
++  setMobileLook(false)
++  setMobileRail(false)
++  $unreadFinishedSessionIds.set([])
+   setPortalSidebarStyle('cards')
+   resetPortalSidebarFilters()
+ })
+@@ -54,3 +59,17 @@ it('folds the filter into search on slim and rows, and keeps a narrowed list fil
+   act(() => setSidebarShowArchived(true))
+   expect(filterButtons().map(inSearchField)).toEqual([false])
+ })
++
++it('hides Mark all as read in Mobile look without clearing unread chats', () => {
++  setMobileRail(true)
++  $unreadFinishedSessionIds.set(['waiting'])
++  render(<Head />)
++  const markRead = () => screen.queryByRole('button', { name: en.sidebar.markAllRead })
++
++  expect(markRead()).not.toBeNull()
++  act(() => setMobileLook(true))
++  expect(markRead()).toBeNull()
++  expect($unreadFinishedSessionIds.get()).toEqual(['waiting'])
++  act(() => setMobileLook(false))
++  expect(markRead()).not.toBeNull()
++})
 diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.tsx b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.tsx
-index b3a60f990f..c5d1481ed3 100644
+index b3a60f990f..a94aa264e9 100644
 --- a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.tsx
 +++ b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.tsx
 @@ -1,5 +1,6 @@
@@ -381,7 +423,12 @@ index b3a60f990f..c5d1481ed3 100644
  /** The chats column header (HADESK-265): "Chats" heading (brand lives in the Global Nav Sidebar),
   *  with filter & search controls at the end. */
  export function PortalSidebarHead({ search }: { search: PortalSidebarSearch }) {
-@@ -85,6 +120,7 @@ export function PortalSidebarHead({ search }: { search: PortalSidebarSearch }) {
+@@ -81,15 +116,17 @@ export function PortalSidebarHead({ search }: { search: PortalSidebarSearch }) {
+   const hasPersistedMarkers = useStoreSelector($unreadFinishedMarkers, markers =>
+     Object.values(markers).some(ids => ids.length > 0)
+   )
++  const mobileLook = useStore($mobileLook)
+   const hasUnread = hasUnreadFinished || hasPersistedMarkers
  
    return (
      <div className="portal-sidebar-head" data-window-drag="">
@@ -389,6 +436,120 @@ index b3a60f990f..c5d1481ed3 100644
        <div className="portal-sidebar-brand">
          <span className="portal-sidebar-wordmark">{t.simplifiedAgents.chats}</span>
        </div>
+       <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]" data-slot="portal-sidebar-head-actions">
+-        {hasUnread ? (
++        {!mobileLook && hasUnread ? (
+           <Tip label={t.sidebar.markAllRead}>
+             <Button
+               aria-label={t.sidebar.markAllRead}
+diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar.tsx b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar.tsx
+index 70e2207b65..29499ee38e 100644
+--- a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar.tsx
++++ b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar.tsx
+@@ -26,6 +26,7 @@ import {
+ } from '@/store/agent-sidebar-preferences'
+ import { $activeConnectionId } from '@/store/connections'
+ import { setPinnedSessionOrder } from '@/store/layout'
++import { $mobileLook } from '@/store/mobile-look'
+ import { $portalDensity } from '@/store/portal-density'
+ import {
+   $pendingPortalProjectForNewChat,
+@@ -510,6 +511,7 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
+   const [sectionsEl, setSectionsEl] = useState<HTMLDivElement | null>(null)
+   const [layoutMetrics, setLayoutMetrics] = useState({ agentsViewportHeight: 0, screenChromePx: 0, sectionsHeight: 0 })
+   const chatOrder = useStore($portalAgentChatOrder)
++  const mobileLook = useStore($mobileLook)
+   const compactDensity = useStore($portalDensity) === 'compact'
+   const pinnedAgentLabel = useMemo(() => sessionAgentLabeler(agents.agents, agents.owner), [agents])
+   // Session-only stepped expansion (+10 per click) so one lookup never permanently blows up the sidebar.
+@@ -756,7 +758,7 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
+           ) : (
+             !searching && !statusOrArchivedFiltering && <PortalPinnedShelf />
+           )}
+-          {groups && <PortalGroupChats matches={groups} />}
++          {!mobileLook && groups && <PortalGroupChats matches={groups} />}
+           <SimplifiedAgentList
+             agents={agents}
+             allSessions={all}
+@@ -851,35 +853,37 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
+               // measure stored top-level clusters only.
+               const looseClusterCount = countPortalTopLevelClusters(looseSessions.filter(row => !row.provisional))
+ 
+-              return (
+-                <div className="portal-agent-sessions">
+-                  {!showArchived && (
+-                    <PortalAgentProjects
+-                      agent={agent}
+-                      agentRoster={agents.agents}
+-                      allAgentSessionIds={allAgentSessionIds}
+-                      gatewayOpen={gatewayState === 'open'}
+-                      onNewSessionSplit={props.onNewSessionSplit}
+-                      owner={owner}
+-                      projectCounts={projectCounts}
+-                      projectFailed={projectFailed}
+-                      projectHasMore={projectHasMore}
+-                      projectHydrated={projectHydrated}
+-                      projectLoading={projectLoading}
+-                      projectLoadingMore={projectLoadingMore}
+-                      projects={agentProjects.projects}
+-                      renderChats={(projectChats, worktreeTags) => (
+-                        <FocusedSessionList
+-                          {...shared}
+-                          branchTags={worktreeTags}
+-                          searching={searching}
+-                          sessions={projectChats}
+-                        />
+-                      )}
+-                      searching={searching || statusOrArchivedFiltering}
+-                      sessionsByProject={sessionsByProject}
++              const projects = !showArchived && (
++                <PortalAgentProjects
++                  agent={agent}
++                  agentRoster={agents.agents}
++                  allAgentSessionIds={allAgentSessionIds}
++                  gatewayOpen={gatewayState === 'open'}
++                  onNewSessionSplit={props.onNewSessionSplit}
++                  owner={owner}
++                  projectCounts={projectCounts}
++                  projectFailed={projectFailed}
++                  projectHasMore={projectHasMore}
++                  projectHydrated={projectHydrated}
++                  projectLoading={projectLoading}
++                  projectLoadingMore={projectLoadingMore}
++                  projects={agentProjects.projects}
++                  renderChats={(projectChats, worktreeTags) => (
++                    <FocusedSessionList
++                      {...shared}
++                      branchTags={worktreeTags}
++                      searching={searching}
++                      sessions={projectChats}
+                     />
+                   )}
++                  searching={searching || statusOrArchivedFiltering}
++                  sessionsByProject={sessionsByProject}
++                />
++              )
++
++              return (
++                <div className="portal-agent-sessions">
++                  {!mobileLook && projects}
+                   <FocusedSessionList
+                     {...shared}
+                     cap={{
+@@ -927,11 +931,13 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
+                     }
+                     sessions={looseSessions}
+                   />
++                  {mobileLook && projects}
+                 </div>
+               )
+             }}
+             revealSession={revealSession}
+           />
++          {mobileLook && groups && <PortalGroupChats matches={groups} />}
+         </div>
+       </>
+     )
 diff --git a/apps/desktop/src/app/chat/sidebar/simplified-global-nav.tsx b/apps/desktop/src/app/chat/sidebar/simplified-global-nav.tsx
 index 79972cb629..37080cbda9 100644
 --- a/apps/desktop/src/app/chat/sidebar/simplified-global-nav.tsx
@@ -426,10 +587,10 @@ index 79972cb629..37080cbda9 100644
              aria-hidden={progress < 1 ? true : undefined}
 diff --git a/apps/desktop/src/app/redesign/mobile-look.css b/apps/desktop/src/app/redesign/mobile-look.css
 new file mode 100644
-index 0000000000..4c13f18751
+index 0000000000..a9222ebbd2
 --- /dev/null
 +++ b/apps/desktop/src/app/redesign/mobile-look.css
-@@ -0,0 +1,997 @@
+@@ -0,0 +1,1005 @@
 +/* The Mobile look (store/mobile-look.ts): Hermes on iOS, on the desktop. A flat neutral canvas
 +   instead of the navy portal; the system sans everywhere instead of the display and mono faces;
 +   round floating chrome buttons; each agent with its chats hanging off one tree line; and a pill
@@ -606,7 +767,21 @@ index 0000000000..4c13f18751
 +
 +/* ── Sidebar ────────────────────────────────────────────────────────────── */
 +:root[data-shell='portal'][data-look='mobile'] .portal-sidebar {
++  --portal-sidebar-gutter: 0.625rem;
++  --portal-sidebar-agent-inset: 0px;
++  --portal-sidebar-agent-pad-block: 0.5rem;
++  --portal-sidebar-agent-pad-start: 0.625rem;
 +  background: var(--mobile-bg-side);
++}
++
++/* Let the machine heading introduce the agents. Keep the section header when it
++   offers an action such as starting the first group chat. */
++:root[data-shell='portal'][data-look='mobile'] [data-slot='agent-section'] > .portal-section-header:not(:has(button)) {
++  display: none;
++}
++
++:root[data-shell='portal'][data-look='mobile'] [data-slot='agent-group'] + [data-slot='agent-group'] {
++  margin-top: 0;
 +}
 +
 +/* The phone has no column title: the round buttons are the header. */
@@ -741,15 +916,15 @@ index 0000000000..4c13f18751
 +}
 +
 +
-+:root[data-shell='portal'][data-look='mobile'] .portal-session-item {
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-sessions .portal-session-item {
 +  position: relative;
 +}
 +
 +/* The tree, drawn per chat as on the phone: each chat carries its stretch of the trunk (::after) and
 +   its arm (::before); the last chat's trunk and arm are one rounded elbow instead. Every stretch
 +   reaches up past the gap under the avatar; the line is opaque, so overlaps never show. */
-+:root[data-shell='portal'][data-look='mobile'] .portal-session-item::before,
-+:root[data-shell='portal'][data-look='mobile'] .portal-session-item::after {
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-sessions .portal-session-item::before,
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-sessions .portal-session-item::after {
 +  content: '';
 +  position: absolute;
 +  z-index: 1;
@@ -757,14 +932,14 @@ index 0000000000..4c13f18751
 +  pointer-events: none;
 +}
 +
-+:root[data-shell='portal'][data-look='mobile'] .portal-session-item::before {
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-sessions .portal-session-item::before {
 +  top: calc(50% - var(--mobile-tree-stroke) / 2);
 +  width: var(--mobile-tree-arm);
 +  height: var(--mobile-tree-stroke);
 +  background: var(--mobile-line);
 +}
 +
-+:root[data-shell='portal'][data-look='mobile'] .portal-session-item::after {
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-sessions .portal-session-item::after {
 +  top: calc(-1 * var(--mobile-tree-reach));
 +  bottom: 0;
 +  width: var(--mobile-tree-stroke);
@@ -772,11 +947,11 @@ index 0000000000..4c13f18751
 +}
 +
 +/* The last chat: one elbow from the trunk into its arm, curving at the corner. */
-+:root[data-shell='portal'][data-look='mobile'] .portal-session-item:not(:has(~ .portal-session-item))::before {
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-sessions .portal-session-item:not(:has(~ .portal-session-item))::before {
 +  display: none;
 +}
 +
-+:root[data-shell='portal'][data-look='mobile'] .portal-session-item:not(:has(~ .portal-session-item))::after {
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-sessions .portal-session-item:not(:has(~ .portal-session-item))::after {
 +  bottom: calc(50% - var(--mobile-tree-stroke) / 2);
 +  width: var(--mobile-tree-arm);
 +  background: none;
@@ -785,7 +960,7 @@ index 0000000000..4c13f18751
 +  border-end-start-radius: var(--mobile-tree-curve);
 +}
 +
-+:root[data-shell='portal'][data-look='mobile'] .portal-session-row {
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-sessions .portal-session-row {
 +  min-height: var(--mobile-chat-row);
 +  padding-inline-start: calc(var(--mobile-tree-line) + var(--mobile-tree-arm) + 0.5rem);
 +  border-radius: 0.625rem;
@@ -794,12 +969,12 @@ index 0000000000..4c13f18751
 +  color: var(--mobile-ink);
 +}
 +
-+:root[data-shell='portal'][data-look='mobile'] .portal-session-title {
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-sessions .portal-session-title {
 +  color: var(--mobile-ink);
 +  font-weight: 400;
 +}
 +
-+:root[data-shell='portal'][data-look='mobile'] .portal-session-meta {
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-sessions .portal-session-meta {
 +  font-family: var(--mobile-font);
 +  font-size: 0.8125rem;
 +  letter-spacing: 0;
@@ -808,7 +983,7 @@ index 0000000000..4c13f18751
 +  font-variant-numeric: tabular-nums;
 +}
 +
-+:root[data-shell='portal'][data-look='mobile'] .portal-session-more-row {
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-sessions .portal-session-more-row {
 +  color: var(--mobile-ink-2);
 +  padding-inline-start: calc(var(--mobile-tree-line) + var(--mobile-tree-arm) + 0.5rem);
 +}
@@ -840,8 +1015,8 @@ index 0000000000..4c13f18751
 +}
 +
 +/* Room under the last chat for the floating compose button, so the list scrolls clear of it. */
-+:root[data-shell='portal'][data-look='mobile'] .portal-sidebar .portal-section-scroll {
-+  padding-block-end: calc(var(--mobile-round-lg) + 2.5rem);
++:root[data-shell='portal'][data-look='mobile'] .portal-sidebar .portal-section:last-child .portal-section-scroll {
++  padding-block-end: calc(var(--mobile-round-lg) + 1.5rem);
 +}
 +
 +/* ── Window chrome: no brand tile, clean toggles ─────────────────────────── */
@@ -1256,15 +1431,9 @@ index 0000000000..4c13f18751
 +  transition: padding 360ms var(--mobile-ease);
 +}
 +
-+/* Remove the invisible title's flex slot. Keep the optional Mark all read action compact
-+   so a 280px sidebar still fits the gear, filter and search on the same line. */
++/* Remove the invisible title's flex slot. */
 +:root[data-shell='portal'][data-look='mobile'][data-rail='hidden'] .portal-sidebar-brand {
 +  display: none;
-+}
-+
-+:root[data-shell='portal'][data-look='mobile'][data-rail='hidden'] [data-slot='portal-sidebar-head-actions']
-+  > button:first-child:nth-last-child(3) {
-+  --mobile-round: 1.75rem;
 +}
 +
 +/* ── Popups: the phone's raised sheet ─────────────────────────────────────── */
