@@ -4,12 +4,12 @@ Give Hermes Desktop an iPhone-inspired sidebar and composer. Switch between the 
 
 ## Install on an Apple Silicon Mac
 
-This preview works with a Git checkout of Hermes Desktop at either supported revision below. It requires the existing Hermes build tools. While this repository is private, sign in to GitHub CLI with an account that has access.
+This preview works with a Git checkout of Hermes Desktop at either supported revision below. It requires the existing Hermes build tools. No GitHub account is required.
 
 Save your work, quit Hermes Desktop and run this command in Terminal.
 
 ```bash
-gh api -H 'Accept: application/vnd.github.raw+json' repos/thefullctx/hermes-mobile-look/contents/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/thefullctx/hermes-mobile-look/main/install.sh | bash
 ```
 
 Reopen your source-managed Hermes Desktop. If you use Classic, switch to the redesigned interface first.
@@ -36,7 +36,7 @@ The default checkout is `~/.hermes/hermes-agent`. Set `HERMES_SOURCE` to select 
 Switch Mobile look off, quit Hermes Desktop and run this command.
 
 ```bash
-gh api -H 'Accept: application/vnd.github.raw+json' repos/thefullctx/hermes-mobile-look/contents/install.sh | bash -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/thefullctx/hermes-mobile-look/main/install.sh | bash -s -- --uninstall
 ```
 
 Removal reverses the matching source patch and rebuilds Desktop. Review any edits to patched files before removal. If the build fails, the installer attempts to undo the source changes from that run.
