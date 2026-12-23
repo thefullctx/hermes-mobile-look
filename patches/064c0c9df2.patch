@@ -1,0 +1,2456 @@
+diff --git a/apps/desktop/DESIGN.md b/apps/desktop/DESIGN.md
+index 0717f26194..f9827a171b 100644
+--- a/apps/desktop/DESIGN.md
++++ b/apps/desktop/DESIGN.md
+@@ -678,6 +678,60 @@ with a comment naming the class. Classic's sidebar dock point is the medium brea
+   `viewport-fit=cover` lays the page under the notch, and on a device that reports a safe area the
+   app root is inset by it as a whole (body-portalled dialogs read `--portal-safe-*`).
+ 
++### The Mobile look
++
++A look over the redesign that matches Hermes on iOS without copying its screens
++(`store/mobile-look.ts`, `data-look="mobile"` on `<html>`, Settings › Appearance › Mobile look; off by
++default). Everything lives in `app/redesign/mobile-look.css`, scoped to
++`:root[data-shell='portal'][data-look='mobile']`, so turning it off restores the redesign untouched.
++
++- **Roles, not literals.** The phone's palette is a small set of `--mobile-*` roles (canvas, side,
++  ink 1–3, line, hair, button, field, chip, mic), with a light set under `:not(.dark)`. The look maps
++  the existing `--portal-*` tokens (and the skin seeds) onto them; rules use the roles.
++- **Flat.** One flat canvas: no artwork, no panel noise, no workspace frame or shadow, the system font.
++- **Round controls.** Header and chat-bar buttons are 40px circles; New chat is a floating 52px
++  round button at the sidebar's foot with the phone's compose glyph, a square and pencil
++  (`assets/mobile-look/new-chat.svg`). In the composer the round mic/Send is 44px and its row grows to
++  hold it; the card's radius is concentric with it (inset + 22px) and the inner layer stays square, so
++  the gap round it is even, edge and corner, open or closed.
++- **Agents with a session tree.** Agent rows lose their card outline; chats hang off a line that drops
++  from the avatar's centre, one arm per chat, and the last chat's arm is a rounded elbow, as on the
++  phone. Each chat draws its own stretch of the line (`--mobile-tree-*`).
++- **The icon rail starts hidden.** Settings › Appearance › Icon rail (`$mobileRail`, store/mobile-look.ts;
++  offered only with the look on) can restore the thin column of destinations. `data-rail="hidden"` folds it
++  to nothing and zeroes `--portal-rail-width`; the width animates only while `data-rail-motion` is on
++  just after the switch, so the chats list slides into its place without slowing a drag of the rail's
++  edge. Settings then becomes a round gear at the chats list's top left, after the macOS window
++  buttons (`--window-native-start`), as in the mockup, and the Settings home gains a Back arrow (and
++  Escape) to the chats.
++- **The status strip is the chat's.** Under the chat only — from `--workspace-left` (kept live by
++  `pane-shell/geometry.ts`) to the window's end — the strip the status bar sits in is painted
++  `--mobile-bg`, open or collapsed; the rail and the chat sidebar keep their own shade beneath them.
++- **No section lines.** No frame around the workspace (and no inset: it runs to the window's top
++  and end edges), no rule under the tab bar, between tabs or under the composer's status row, no
++  resting line on the pane divider: colour and space separate, as on the phone. Tabs are pills; the
++  open chat is a quiet grey fill that starts after the tree's arm, with no tinted pill or rim.
++- **The composer opens.** Closed, it is a pill: +, the draft, the model's mark, the blue mic. A click
++  on it or a key typed in it — never focus alone, which the app moves there on its own — (or a draft,
++  which keeps it open) sets `data-mobile-open` and the existing expanded grid takes
++  over. `use-mobile-composer-open.ts` measures both layouts in one frame and plays the difference:
++  the height eases, the + and draft glide, the model row fades in a beat later, and closing runs it
++  backwards (off under reduced motion). The status row stays visible both ways. The model mark is a hidden span in `model-pill.tsx` that
++  only this look shows.
++- **Line icons, not pixels.** Every pixel glyph draws its Tabler line twin at a 1.5 stroke
++  (`components/ui/pixel-icon.tsx`, `data-icon-set="smooth"`, keeping `data-pixel-icon`): shell icons
++  pair themselves through `shellIcon`; glyphs named directly take `lib/smooth-icon-twins.ts`. A new
++  pixel glyph needs a twin there, or it stays a pixel in this look.
++- **No brand tile.** The rail's blue wing badge goes; its button (it opens and closes the rail)
++  stays as a quiet line glyph. The status bar toggle is the same panel glyph as a smooth line on a
++  round chip, and the rail's Agents robot is a smooth line head (`assets/mobile-look/*.svg`).
++- **Popups are one sheet.** The notification tray, menus, right-click menus, popovers, selects,
++  dialogs and tooltips share `--mobile-popover` (raised grey, white in light), 16px corners (dialogs
++  20px), a hairline and a soft drop; their buttons are pills, the primary one ink like Send. The
++  theme writes its base colours inline on `<html>`, so the look overrides those seeds with
++  `!important` and every raised surface follows. Dividers grab in grey, never the accent blue.
++- **Bubbles.** The prompt is a rounded bubble with its tail corner toward the sender.
++
+ ### Artwork
+ 
+ The redesign paints one artwork per app launch behind the whole window (Figma "Prod - Desktop" ›
+diff --git a/apps/desktop/src/app/chat/composer/model-pill.tsx b/apps/desktop/src/app/chat/composer/model-pill.tsx
+index 8cfd09f670..71bac87f94 100644
+--- a/apps/desktop/src/app/chat/composer/model-pill.tsx
++++ b/apps/desktop/src/app/chat/composer/model-pill.tsx
+@@ -299,19 +299,26 @@ function ModelPillLabel({
+   // A `…-900k` pick is the base model with the larger window: name the base, chip the window (the picker's chip).
+   const shownModel = contextPickBase(currentModel) ?? currentModel
+ 
++  const label =
++    pillLabel ??
++    formatModelPillLabel(shownModel, {
++      fastMode,
++      requireCapabilities: !runtimeId,
++      serviceTier,
++      supportsFast: model.supportsFast,
++      supportsUltrafast: model.supportsUltrafast
++    })
++
+   return (
+     <>
+       {currentModel.trim() ? (
+-        <span className="portal-composer-model-name truncate">
+-          {pillLabel ??
+-            formatModelPillLabel(shownModel, {
+-              fastMode,
+-              requireCapabilities: !runtimeId,
+-              serviceTier,
+-              supportsFast: model.supportsFast,
+-              supportsUltrafast: model.supportsUltrafast
+-            })}
+-        </span>
++        <>
++          {/* The Mobile look's square mark before the name (app/redesign/mobile-look.css); hidden in every other look. */}
++          <span aria-hidden className="portal-composer-model-mark hidden">
++            {label.trim().charAt(0).toUpperCase()}
++          </span>
++          <span className="portal-composer-model-name truncate">{label}</span>
++        </>
+       ) : (
+         <GlyphSpinner className="opacity-50" spinner="braille" />
+       )}
+diff --git a/apps/desktop/src/app/chat/composer/portal/portal-composer.tsx b/apps/desktop/src/app/chat/composer/portal/portal-composer.tsx
+index e1ba42e815..8e3ac593a1 100644
+--- a/apps/desktop/src/app/chat/composer/portal/portal-composer.tsx
++++ b/apps/desktop/src/app/chat/composer/portal/portal-composer.tsx
+@@ -1,6 +1,6 @@
+ import { useAui, useAuiState } from '@assistant-ui/react'
+ import { useStore } from '@nanostores/react'
+-import { useCallback, useEffect, useState } from 'react'
++import { useCallback, useEffect, useRef, useState } from 'react'
+ 
+ import { useSessionView } from '@/app/chat/session-view'
+ import { sessionCreatedThisRun } from '@/app/session/hooks/use-session-actions/created-this-run'
+@@ -27,6 +27,7 @@ import { PortalCyclingPlaceholder } from './portal-placeholder'
+ import { PortalVoiceOptionsMenu } from './portal-voice-options-menu'
+ import { PortalVoiceStrip, useAgentName } from './portal-voice-strip'
+ import type { PortalComposerProps } from './types'
++import { useMobileComposerOpen } from './use-mobile-composer-open'
+ import { usePortalAnnouncements } from './use-portal-announcements'
+ import { usePortalComposerExpanded } from './use-portal-composer-grown'
+ import { usePortalVoiceMetrics } from './use-portal-voice-metrics'
+@@ -202,6 +203,10 @@ export function PortalComposer(props: PortalComposerProps) {
+   const queued = queuedPrompts[0]
+   const view = composerView({ attachments: attachments.length, composing, dictating, hasTypedChar, queued: Boolean(queued) })
+ 
++  const bodyRef = useRef<HTMLDivElement>(null)
++  // The Mobile look's card (use-mobile-composer-open.ts): open while focused or holding a draft.
++  const mobileOpen = useMobileComposerOpen(bodyRef, !empty || attachments.length > 0 || dictating)
++
+   if (conversation.active) {
+     return (
+       <div className="portal-composer-body" data-slot="portal-composer-body" data-voice-active>
+@@ -224,7 +229,9 @@ export function PortalComposer(props: PortalComposerProps) {
+       data-dictating={dictating ? '' : undefined}
+       data-empty={empty ? '' : undefined}
+       data-expanded={grown || dictating ? '' : undefined}
++      data-mobile-open={mobileOpen ? '' : undefined}
+       data-slot="portal-composer-body"
++      ref={bodyRef}
+     >
+       {view.showQueued && !queuedOverlapsDrawer && (
+         <div className="portal-composer-queued" data-slot="portal-composer-queued">
+diff --git a/apps/desktop/src/app/chat/composer/portal/use-mobile-composer-open.ts b/apps/desktop/src/app/chat/composer/portal/use-mobile-composer-open.ts
+new file mode 100644
+index 0000000000..551aeefab3
+--- /dev/null
++++ b/apps/desktop/src/app/chat/composer/portal/use-mobile-composer-open.ts
+@@ -0,0 +1,167 @@
++import { useStore } from '@nanostores/react'
++import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
++
++import { $mobileLook } from '@/store/mobile-look'
++
++/** Where focus may go without closing the card: a menu or picker the composer opened (portalled). */
++const KEEPS_OPEN = '[role="menu"], [role="listbox"], [role="dialog"], [data-radix-popper-content-wrapper]'
++
++/** What glides from where it sat to where it lands when the card opens or closes. */
++const GLIDERS = ['.portal-composer-add', '.portal-composer-field', '.portal-composer-tools']
++
++/** Keys that move focus or only hold a modifier: pressing them in the composer is not starting to type. */
++const TRAVERSAL_KEYS = new Set(['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'CapsLock'])
++
++const DURATION_MS = 320
++const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
++
++interface Layout {
++  height: number
++  rects: (DOMRect | null)[]
++}
++
++function measure(body: HTMLElement): Layout {
++  return {
++    height: body.getBoundingClientRect().height,
++    rects: GLIDERS.map(selector => body.querySelector<HTMLElement>(selector)?.getBoundingClientRect() ?? null)
++  }
++}
++
++function reducedMotion(): boolean {
++  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
++}
++
++/**
++ * The Mobile look's composer (app/redesign/mobile-look.css): a pill that opens into a card when it
++ * is clicked or typed in (never just because focus landed in it) and stays open while it holds a
++ * draft, like Hermes on iOS. The two layouts are
++ * different grids, which CSS cannot tween, so the switch is measured both ways in one frame and the
++ * difference played back: the card's height eases, the + and the draft glide to their new places,
++ * and the model row fades in under the draft (or out, on the way back).
++ *
++ * Returns whether the card is open; the caller marks the body `data-mobile-open` with it. Off in
++ * every other look.
++ */
++export function useMobileComposerOpen(bodyRef: RefObject<HTMLElement | null>, holdsDraft: boolean): boolean {
++  const on = useStore($mobileLook)
++  // Opened by the person, not by focus: the app moves focus into the composer on its own (a click on
++  // the chat, a tab), and that must not open the card. A click on the composer or a key typed in it
++  // does; focus leaving it for somewhere else lets it close again.
++  const [engaged, setEngaged] = useState(false)
++  const open = on && (engaged || holdsDraft)
++  const shown = useRef(open)
++
++  useEffect(() => {
++    const body = bodyRef.current
++
++    if (!on || !body) {
++      return
++    }
++
++    const composer = body.closest<HTMLElement>('[data-portal-composer]') ?? body
++
++    const stillInside = () => {
++      const active = document.activeElement
++
++      return Boolean(active && active !== document.body && (composer.contains(active) || active.closest(KEEPS_OPEN)))
++    }
++
++    const onPointerDown = () => setEngaged(true)
++
++    const onKeyDown = (event: KeyboardEvent) => {
++      if (event.key === 'Escape') {
++        setEngaged(false)
++      } else if (!TRAVERSAL_KEYS.has(event.key) && body.contains(event.target as Node)) {
++        setEngaged(true)
++      }
++    }
++
++    // Focus leaving for nowhere (a click on the canvas) fires no focusin: read where it landed.
++    const onFocusOut = () =>
++      window.setTimeout(() => {
++        if (!stillInside()) {
++          setEngaged(false)
++        }
++      }, 0)
++
++    composer.addEventListener('pointerdown', onPointerDown)
++    body.addEventListener('keydown', onKeyDown)
++    composer.addEventListener('focusout', onFocusOut)
++
++    return () => {
++      composer.removeEventListener('pointerdown', onPointerDown)
++      body.removeEventListener('keydown', onKeyDown)
++      composer.removeEventListener('focusout', onFocusOut)
++    }
++  }, [bodyRef, on])
++
++  useLayoutEffect(() => {
++    const body = bodyRef.current
++
++    if (shown.current === open) {
++      return
++    }
++
++    shown.current = open
++
++    if (!body || !on || reducedMotion() || typeof body.animate !== 'function') {
++      return
++    }
++
++    // Both layouts in the same frame, nothing painted in between: the old one, then the new one.
++    body.toggleAttribute('data-mobile-open', !open)
++    const from = measure(body)
++    body.toggleAttribute('data-mobile-open', open)
++    const to = measure(body)
++
++    const timing = { duration: DURATION_MS, easing: EASE }
++
++    if (Math.abs(from.height - to.height) > 0.5) {
++      body.style.overflow = 'clip'
++      body
++        .animate([{ height: `${from.height}px` }, { height: `${to.height}px` }], timing)
++        .finished.catch(() => {})
++        .finally(() => body.style.removeProperty('overflow'))
++    }
++
++    GLIDERS.forEach((selector, index) => {
++      const element = body.querySelector<HTMLElement>(selector)
++      const before = from.rects[index]
++      const after = to.rects[index]
++
++      if (!element || !before || !after) {
++        return
++      }
++
++      // The tools hold their end edge (Send stays at the right); the rest hold their start edge.
++      const dx = selector === '.portal-composer-tools' ? before.right - after.right : before.left - after.left
++      const dy = before.top - after.top
++      const reveal = selector === '.portal-composer-tools'
++
++      element.animate(
++        [
++          { transform: `translate(${dx}px, ${dy}px)`, opacity: reveal ? 0.35 : 1 },
++          { transform: 'none', opacity: 1 }
++        ],
++        timing
++      )
++    })
++
++    // The model row's name and effort arrive a beat after the card starts to open, as on the phone.
++    if (open) {
++      body
++        .querySelectorAll<HTMLElement>('.portal-composer-model-name, .portal-composer-model > :not(:first-child)')
++        .forEach(element =>
++          element.animate(
++            [
++              { opacity: 0, transform: 'translateY(-4px)' },
++              { opacity: 1, transform: 'none' }
++            ],
++            { ...timing, delay: 60, fill: 'backwards' }
++          )
++        )
++    }
++  }, [bodyRef, on, open])
++
++  return open
++}
+diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.test.tsx b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.test.tsx
+index bce9f56aeb..3ce0f62938 100644
+--- a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.test.tsx
++++ b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.test.tsx
+@@ -6,7 +6,9 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
+ import { RootTooltipProvider } from '@/components/ui/tooltip'
+ import { en } from '@/i18n/en'
+ import { setSidebarShowArchived } from '@/store/layout'
++import { setMobileLook, setMobileRail } from '@/store/mobile-look'
+ import { setPortalSidebarStyle } from '@/store/portal-sidebar-style'
++import { $unreadFinishedSessionIds } from '@/store/session'
+ import { resetSidebarMessagingStateForTests } from '@/store/sidebar-messaging'
+ import { stubMenuDomApis } from '@/test/jsdom'
+ 
+@@ -36,6 +38,9 @@ beforeEach(() => {
+ 
+ afterEach(() => {
+   cleanup()
++  setMobileLook(false)
++  setMobileRail(false)
++  $unreadFinishedSessionIds.set([])
+   setPortalSidebarStyle('cards')
+   resetPortalSidebarFilters()
+ })
+@@ -54,3 +59,17 @@ it('folds the filter into search on slim and rows, and keeps a narrowed list fil
+   act(() => setSidebarShowArchived(true))
+   expect(filterButtons().map(inSearchField)).toEqual([false])
+ })
++
++it('hides Mark all as read in Mobile look without clearing unread chats', () => {
++  setMobileRail(true)
++  $unreadFinishedSessionIds.set(['waiting'])
++  render(<Head />)
++  const markRead = () => screen.queryByRole('button', { name: en.sidebar.markAllRead })
++
++  expect(markRead()).not.toBeNull()
++  act(() => setMobileLook(true))
++  expect(markRead()).toBeNull()
++  expect($unreadFinishedSessionIds.get()).toEqual(['waiting'])
++  act(() => setMobileLook(false))
++  expect(markRead()).not.toBeNull()
++})
+diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.tsx b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.tsx
+index b3a60f990f..a94aa264e9 100644
+--- a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.tsx
++++ b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar-head.tsx
+@@ -1,5 +1,6 @@
+ import { useStore } from '@nanostores/react'
+ import { type RefObject, useCallback, useEffect, useId, useRef, useState } from 'react'
++import { useNavigate } from 'react-router'
+ 
+ import { Button } from '@/components/ui/button'
+ import { Codicon } from '@/components/ui/codicon'
+@@ -12,10 +13,13 @@ import { useStoreSelector } from '@/lib/use-session-slice'
+ import { recordIaAction } from '@/store/ia-metrics'
+ import { $bindings, bindingsFor } from '@/store/keybinds'
+ import { SESSION_SEARCH_FOCUS_EVENT } from '@/store/layout'
++import { $mobileLook, $mobileRail } from '@/store/mobile-look'
+ import { $portalSidebarStyle, isCondensedSidebarStyle } from '@/store/portal-sidebar-style'
+ import { $unreadFinishedSessionIds, markAllSessionsRead } from '@/store/session'
+ import { $unreadFinishedMarkers, ackAllSessionsRead } from '@/store/session-unread'
+ 
++import { SETTINGS_ROUTE } from '../../../routes'
++
+ import { PortalFilterMenu, usePortalFilterCustomized } from './portal-filter-menu'
+ 
+ interface PortalSidebarSearch {
+@@ -72,6 +76,37 @@ function useFilterInHeader(searchOpen: boolean): boolean {
+   return !condensed || (customized && !searchOpen)
+ }
+ 
++/** With the Mobile look's icon rail switched off (store/mobile-look.ts), Settings has no rail row to
++ *  live in: it becomes the round gear at the chats list's top left, as in Hermes on iPhone. */
++function RailessSettingsButton() {
++  const mobileLook = useStore($mobileLook)
++  const railShown = useStore($mobileRail)
++
++  return mobileLook && !railShown ? <SettingsGear /> : null
++}
++
++/** The gear itself: it alone needs the router, so the header renders anywhere while the rail shows. */
++function SettingsGear() {
++  const { t } = useI18n()
++  const navigate = useNavigate()
++
++  return (
++    <div className="flex shrink-0 items-center [-webkit-app-region:no-drag]" data-slot="portal-sidebar-settings">
++      <Tip label={t.commandCenter.settings}>
++        <Button
++          aria-label={t.commandCenter.settings}
++          className="portal-sidebar-search-toggle portal-sidebar-settings"
++          onClick={() => void navigate(SETTINGS_ROUTE)}
++          size="icon"
++          variant="ghost"
++        >
++          <Codicon aria-hidden name="settings-gear" size="1rem" />
++        </Button>
++      </Tip>
++    </div>
++  )
++}
++
+ /** The chats column header (HADESK-265): "Chats" heading (brand lives in the Global Nav Sidebar),
+  *  with filter & search controls at the end. */
+ export function PortalSidebarHead({ search }: { search: PortalSidebarSearch }) {
+@@ -81,15 +116,17 @@ export function PortalSidebarHead({ search }: { search: PortalSidebarSearch }) {
+   const hasPersistedMarkers = useStoreSelector($unreadFinishedMarkers, markers =>
+     Object.values(markers).some(ids => ids.length > 0)
+   )
++  const mobileLook = useStore($mobileLook)
+   const hasUnread = hasUnreadFinished || hasPersistedMarkers
+ 
+   return (
+     <div className="portal-sidebar-head" data-window-drag="">
++      <RailessSettingsButton />
+       <div className="portal-sidebar-brand">
+         <span className="portal-sidebar-wordmark">{t.simplifiedAgents.chats}</span>
+       </div>
+       <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]" data-slot="portal-sidebar-head-actions">
+-        {hasUnread ? (
++        {!mobileLook && hasUnread ? (
+           <Tip label={t.sidebar.markAllRead}>
+             <Button
+               aria-label={t.sidebar.markAllRead}
+diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar.tsx b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar.tsx
+index 70e2207b65..29499ee38e 100644
+--- a/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar.tsx
++++ b/apps/desktop/src/app/chat/sidebar/portal/portal-sidebar.tsx
+@@ -26,6 +26,7 @@ import {
+ } from '@/store/agent-sidebar-preferences'
+ import { $activeConnectionId } from '@/store/connections'
+ import { setPinnedSessionOrder } from '@/store/layout'
++import { $mobileLook } from '@/store/mobile-look'
+ import { $portalDensity } from '@/store/portal-density'
+ import {
+   $pendingPortalProjectForNewChat,
+@@ -510,6 +511,7 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
+   const [sectionsEl, setSectionsEl] = useState<HTMLDivElement | null>(null)
+   const [layoutMetrics, setLayoutMetrics] = useState({ agentsViewportHeight: 0, screenChromePx: 0, sectionsHeight: 0 })
+   const chatOrder = useStore($portalAgentChatOrder)
++  const mobileLook = useStore($mobileLook)
+   const compactDensity = useStore($portalDensity) === 'compact'
+   const pinnedAgentLabel = useMemo(() => sessionAgentLabeler(agents.agents, agents.owner), [agents])
+   // Session-only stepped expansion (+10 per click) so one lookup never permanently blows up the sidebar.
+@@ -756,7 +758,7 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
+           ) : (
+             !searching && !statusOrArchivedFiltering && <PortalPinnedShelf />
+           )}
+-          {groups && <PortalGroupChats matches={groups} />}
++          {!mobileLook && groups && <PortalGroupChats matches={groups} />}
+           <SimplifiedAgentList
+             agents={agents}
+             allSessions={all}
+@@ -851,35 +853,37 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
+               // measure stored top-level clusters only.
+               const looseClusterCount = countPortalTopLevelClusters(looseSessions.filter(row => !row.provisional))
+ 
+-              return (
+-                <div className="portal-agent-sessions">
+-                  {!showArchived && (
+-                    <PortalAgentProjects
+-                      agent={agent}
+-                      agentRoster={agents.agents}
+-                      allAgentSessionIds={allAgentSessionIds}
+-                      gatewayOpen={gatewayState === 'open'}
+-                      onNewSessionSplit={props.onNewSessionSplit}
+-                      owner={owner}
+-                      projectCounts={projectCounts}
+-                      projectFailed={projectFailed}
+-                      projectHasMore={projectHasMore}
+-                      projectHydrated={projectHydrated}
+-                      projectLoading={projectLoading}
+-                      projectLoadingMore={projectLoadingMore}
+-                      projects={agentProjects.projects}
+-                      renderChats={(projectChats, worktreeTags) => (
+-                        <FocusedSessionList
+-                          {...shared}
+-                          branchTags={worktreeTags}
+-                          searching={searching}
+-                          sessions={projectChats}
+-                        />
+-                      )}
+-                      searching={searching || statusOrArchivedFiltering}
+-                      sessionsByProject={sessionsByProject}
++              const projects = !showArchived && (
++                <PortalAgentProjects
++                  agent={agent}
++                  agentRoster={agents.agents}
++                  allAgentSessionIds={allAgentSessionIds}
++                  gatewayOpen={gatewayState === 'open'}
++                  onNewSessionSplit={props.onNewSessionSplit}
++                  owner={owner}
++                  projectCounts={projectCounts}
++                  projectFailed={projectFailed}
++                  projectHasMore={projectHasMore}
++                  projectHydrated={projectHydrated}
++                  projectLoading={projectLoading}
++                  projectLoadingMore={projectLoadingMore}
++                  projects={agentProjects.projects}
++                  renderChats={(projectChats, worktreeTags) => (
++                    <FocusedSessionList
++                      {...shared}
++                      branchTags={worktreeTags}
++                      searching={searching}
++                      sessions={projectChats}
+                     />
+                   )}
++                  searching={searching || statusOrArchivedFiltering}
++                  sessionsByProject={sessionsByProject}
++                />
++              )
++
++              return (
++                <div className="portal-agent-sessions">
++                  {!mobileLook && projects}
+                   <FocusedSessionList
+                     {...shared}
+                     cap={{
+@@ -927,11 +931,13 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
+                     }
+                     sessions={looseSessions}
+                   />
++                  {mobileLook && projects}
+                 </div>
+               )
+             }}
+             revealSession={revealSession}
+           />
++          {mobileLook && groups && <PortalGroupChats matches={groups} />}
+         </div>
+       </>
+     )
+diff --git a/apps/desktop/src/app/chat/sidebar/simplified-global-nav.tsx b/apps/desktop/src/app/chat/sidebar/simplified-global-nav.tsx
+index 79972cb629..37080cbda9 100644
+--- a/apps/desktop/src/app/chat/sidebar/simplified-global-nav.tsx
++++ b/apps/desktop/src/app/chat/sidebar/simplified-global-nav.tsx
+@@ -47,6 +47,7 @@ import { recordIaAction } from '@/store/ia-metrics'
+ import type { IaAction } from '@/store/ia-metrics-contract'
+ import { $inboxAvailable, $inboxUnreadCount } from '@/store/inbox'
+ import { $sidebarOpen, toggleSidebarOpen } from '@/store/layout'
++import { $mobileLook } from '@/store/mobile-look'
+ import { $selectedStoredSessionId } from '@/store/session'
+ import { $focusedSessionIsTile } from '@/store/session-focus'
+ import { applySidebarNavPrefs, SIDEBAR_NAV_PREFS_AREA } from '@/store/sidebar-nav'
+@@ -272,6 +273,13 @@ function GlobalNavWingBadge({
+   )
+ }
+ 
++/** The rail's wordmark beside its toggle: "Hermes" alone in the Mobile look, as on the phone. */
++function NavBrand() {
++  const mobileLook = useStore($mobileLook)
++
++  return <span className="portal-nav-brand">{mobileLook ? 'Hermes' : 'Hermes Agent'}</span>
++}
++
+ /** The Routines destination's dot (proposal point 3): how many routines need attention, from the
+  *  snapshot the sidebar sync keeps for every agent. Nothing when all is well. */
+ function useRoutinesAlert(): string | undefined {
+@@ -990,7 +998,7 @@ export function SimplifiedGlobalNav({ onNavigate, footer }: SimplifiedGlobalNavP
+     >
+       <div className="portal-nav-header" data-slot="global-nav-header" data-window-drag="">
+         <GlobalNavWingBadge collapsed={collapsed} compact={compact} navId={navId} onToggle={toggleNav} />
+-        <span className="portal-nav-brand">Hermes Agent</span>
++        <NavBrand />
+         <Tip label={t.titlebar.search}>
+           <Button
+             aria-hidden={progress < 1 ? true : undefined}
+diff --git a/apps/desktop/src/app/redesign/mobile-look.css b/apps/desktop/src/app/redesign/mobile-look.css
+new file mode 100644
+index 0000000000..a9222ebbd2
+--- /dev/null
++++ b/apps/desktop/src/app/redesign/mobile-look.css
+@@ -0,0 +1,1005 @@
++/* The Mobile look (store/mobile-look.ts): Hermes on iOS, on the desktop. A flat neutral canvas
++   instead of the navy portal; the system sans everywhere instead of the display and mono faces;
++   round floating chrome buttons; each agent with its chats hanging off one tree line; and a pill
++   composer that opens into a card, the model row under the draft, when it takes focus.
++
++   Every rule is scoped to :root[data-shell='portal'][data-look='mobile'] (one attribute more than
++   the redesign's own rules, so it wins without !important), and turning the look off restores the
++   redesign exactly. Values that belong to the look live in the --mobile-* roles below; the rest of
++   the file only reads them. */
++
++/* ── Roles ──────────────────────────────────────────────────────────────── */
++:root[data-shell='portal'][data-look='mobile'] {
++  --mobile-font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', system-ui, sans-serif;
++  --mobile-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
++  --mobile-open: 320ms;
++
++  /* Dark is the iOS app's own charcoal, one step darker for the sidebar's column. */
++  --mobile-bg: #1c1c1e;
++  --mobile-bg-side: #19191a;
++  --mobile-ink: #f2f2f4;
++  --mobile-ink-2: #8d8d93;
++  --mobile-ink-3: #5f5f65;
++  --mobile-line: #3a3a3e;
++  --mobile-hair: rgb(255 255 255 / 0.08);
++  --mobile-row-hover: rgb(255 255 255 / 0.045);
++  --mobile-row-active: rgb(255 255 255 / 0.08);
++  --mobile-button: #2a2a2d;
++  --mobile-button-hover: #323236;
++  --mobile-button-edge: rgb(255 255 255 / 0.07);
++  --mobile-button-shadow: 0 6px 18px rgb(0 0 0 / 0.45);
++  /* Popups (menus, popovers, dialogs, the notification tray): the phone's raised sheet. */
++  --mobile-popover: #2a2a2d;
++  --mobile-popover-shadow: 0 18px 48px rgb(0 0 0 / 0.5), 0 0 0 0.5px rgb(255 255 255 / 0.08);
++  --mobile-field: #262628;
++  --mobile-chip: #3a3a3e;
++  --mobile-mic: #3d4f78;
++  --mobile-mic-edge: rgb(140 170 255 / 0.35);
++
++  --mobile-round: 2.5rem;
++  --mobile-round-lg: 3.25rem;
++  --mobile-avatar: 2rem;
++  --mobile-tree-x: 1rem;
++  /* The line drops from the avatar's centre: half its width past the sessions' start. */
++  --mobile-tree-line: 0.625rem;
++  --mobile-tree-stroke: 1.5px;
++  /* How far each stretch of trunk reaches up: past the gap between the agent and its first chat. */
++  --mobile-tree-reach: 0.75rem;
++  /* The last chat's elbow: the phone's rounded corner where the trunk turns into the arm. */
++  --mobile-tree-curve: 0.625rem;
++  --mobile-tree-arm: 1.25rem;
++  --mobile-chat-row: 2.25rem;
++  /* Concentric with the round mic/Send in the corner: the card's inner inset (7px + its 0.5px edge)
++     plus the 44px button's radius, so the gap round the button is even, straight edge and curve. */
++  --mobile-composer-radius: calc(7.5px + 1.375rem);
++}
++
++:root[data-shell='portal'][data-look='mobile']:not(.dark) {
++  --mobile-bg: #ffffff;
++  --mobile-bg-side: #f7f7f8;
++  --mobile-ink: #111113;
++  --mobile-ink-2: #8a8a90;
++  --mobile-ink-3: #b4b4ba;
++  --mobile-line: #c9c9ce;
++  --mobile-hair: rgb(0 0 0 / 0.07);
++  --mobile-row-hover: rgb(0 0 0 / 0.035);
++  --mobile-row-active: rgb(0 0 0 / 0.06);
++  --mobile-button: #ffffff;
++  --mobile-button-hover: #f4f4f6;
++  --mobile-button-edge: rgb(0 0 0 / 0.08);
++  --mobile-button-shadow: 0 4px 14px rgb(0 0 0 / 0.1);
++  --mobile-popover: #ffffff;
++  --mobile-popover-shadow: 0 18px 48px rgb(0 0 0 / 0.14), 0 0 0 0.5px rgb(0 0 0 / 0.08);
++  --mobile-field: #f3f3f5;
++  --mobile-chip: #e4e4e8;
++  --mobile-mic: #dfe6f7;
++  --mobile-mic-edge: rgb(60 90 180 / 0.25);
++}
++
++/* ── The redesign's tokens, pointed at the roles ────────────────────────── */
++/* Doubled on purpose: the launch artwork redefines the canvas per artwork (portal-artwork.css, up to
++   five attributes deep), and the look's flat canvas must win under every one of them. */
++:root:root[data-shell='portal'][data-look='mobile'][data-shell][data-look] {
++  /* The skin's seeds: every surface the redesign derives from them turns neutral with them. The theme
++     writes these inline on <html> (themes/context.tsx), so only !important reaches them. */
++  --theme-background-seed: var(--mobile-bg) !important;
++  --theme-sidebar-seed: var(--mobile-bg-side) !important;
++  --theme-card-seed: var(--mobile-field) !important;
++  --theme-elevated-seed: var(--mobile-popover) !important;
++  --theme-bubble-seed: var(--mobile-field) !important;
++  --portal-surface-elevated: var(--mobile-popover);
++  --portal-surface-floating: var(--mobile-popover);
++  --ui-bg-elevated: var(--mobile-popover);
++  --portal-welcome-card: var(--mobile-field);
++  --ui-bg-chrome: var(--mobile-bg);
++  --ui-chat-surface-background: var(--mobile-bg);
++  --ui-sidebar-surface-background: var(--mobile-bg-side);
++  --portal-conversation-fill: var(--mobile-field);
++
++  --portal-font-display: var(--mobile-font);
++  --portal-font-body: var(--mobile-font);
++  --portal-font-signal: var(--mobile-font);
++
++  --portal-skin-window: var(--mobile-bg-side);
++  --portal-surface-canvas: var(--mobile-bg-side);
++  --portal-surface-stage: var(--mobile-bg);
++  --portal-surface-stage-veil: var(--mobile-bg);
++  --portal-surface-stage-veil-conversation: var(--mobile-bg);
++  --portal-surface-collection: transparent;
++  --portal-surface-card: var(--mobile-row-hover);
++  --portal-surface-row-hover: var(--mobile-row-hover);
++  --portal-surface-selected: var(--mobile-row-active);
++  --portal-surface-chrome: var(--mobile-button);
++  --portal-surface-chrome-hover: var(--mobile-button-hover);
++  --portal-surface-chrome-pressed: var(--mobile-button-hover);
++  --portal-text-chrome: var(--mobile-ink);
++  --portal-text-primary: var(--mobile-ink);
++  --portal-text-secondary: var(--mobile-ink-2);
++  --portal-text-tertiary: var(--mobile-ink-2);
++  --portal-stroke-hairline: var(--mobile-hair);
++  --portal-stroke-divider: var(--mobile-hair);
++  --portal-stroke-edge: var(--mobile-hair);
++  --portal-composer-fill: var(--mobile-field);
++  --portal-sidebar-background: var(--mobile-bg-side);
++  --portal-sidebar-panel-background: var(--mobile-bg-side);
++
++  --portal-machine-head-state: transparent;
++  /* Dividers grab in the canvas's own grey, not the accent blue. */
++  --ui-sash-hover-border: var(--mobile-line);
++  --portal-sidebar-machine-fill: transparent;
++
++  /* No launch artwork and no panel noise: the phone's canvas is one flat colour. The painters keep
++     their layer stack; only what they paint changes. */
++  --artwork-paint: linear-gradient(var(--portal-surface-canvas), var(--portal-surface-canvas));
++  --artwork-panel-noise: linear-gradient(transparent);
++  --artwork-stage-noise: linear-gradient(transparent);
++
++  /* No workspace card floating on a canvas: the window is one flat surface, like the phone. */
++  --portal-radius-frame: 0px;
++  --portal-shadow-workspace: none;
++  --portal-shadow-workspace-highlight: none;
++}
++
++:root[data-shell='portal'][data-look='mobile'],
++:root[data-shell='portal'][data-look='mobile'] body,
++:root[data-shell='portal'][data-look='mobile'][data-hermes-glass] body {
++  font-family: var(--mobile-font);
++  -webkit-font-smoothing: antialiased;
++  /* The canvas the rails and titlebar band show: flat, not the launch artwork under a navy veil. */
++  background: var(--mobile-bg-side);
++}
++
++/* ── Round floating chrome buttons (iOS) ────────────────────────────────── */
++:root[data-shell='portal'][data-look='mobile'] :is(button, a)[data-size][data-variant].portal-sidebar-search-toggle,
++:root[data-shell='portal'][data-look='mobile'] .portal-sidebar-search-toggle {
++  width: var(--mobile-round);
++  height: var(--mobile-round);
++  border-radius: 999px;
++  background: var(--mobile-button);
++  border: 0.5px solid var(--mobile-button-edge);
++  box-shadow: var(--mobile-button-shadow);
++  color: var(--mobile-ink);
++  transition:
++    transform 180ms var(--mobile-ease),
++    background 180ms;
++}
++
++:root[data-shell='portal'][data-look='mobile'] .portal-sidebar-search-toggle:hover {
++  background: var(--mobile-button-hover);
++}
++
++:root[data-shell='portal'][data-look='mobile'] .portal-sidebar-search-toggle:active {
++  transform: scale(0.94);
++}
++
++/* ── Sidebar ────────────────────────────────────────────────────────────── */
++:root[data-shell='portal'][data-look='mobile'] .portal-sidebar {
++  --portal-sidebar-gutter: 0.625rem;
++  --portal-sidebar-agent-inset: 0px;
++  --portal-sidebar-agent-pad-block: 0.5rem;
++  --portal-sidebar-agent-pad-start: 0.625rem;
++  background: var(--mobile-bg-side);
++}
++
++/* Let the machine heading introduce the agents. Keep the section header when it
++   offers an action such as starting the first group chat. */
++:root[data-shell='portal'][data-look='mobile'] [data-slot='agent-section'] > .portal-section-header:not(:has(button)) {
++  display: none;
++}
++
++:root[data-shell='portal'][data-look='mobile'] [data-slot='agent-group'] + [data-slot='agent-group'] {
++  margin-top: 0;
++}
++
++/* The phone has no column title: the round buttons are the header. */
++:root[data-shell='portal'][data-look='mobile'] .portal-sidebar-wordmark {
++  visibility: hidden;
++}
++
++/* New chat: the phone's floating compose button in the column's bottom corner. */
++:root[data-shell='portal'][data-look='mobile'] .portal-sidebar-content {
++  position: relative;
++}
++
++:root[data-shell='portal'][data-look='mobile'] .portal-new-session {
++  position: absolute;
++  z-index: 5;
++  inset-inline-end: 1rem;
++  inset-block-end: 1.125rem;
++  width: var(--mobile-round-lg);
++  height: var(--mobile-round-lg);
++  margin: 0;
++  padding: 0;
++  border-radius: 999px;
++  background: var(--mobile-button);
++  border: 0.5px solid var(--mobile-button-edge);
++  box-shadow: var(--mobile-button-shadow);
++  overflow: hidden;
++  transition:
++    transform 180ms var(--mobile-ease),
++    background 180ms;
++}
++
++:root[data-shell='portal'][data-look='mobile'] .portal-new-session:hover {
++  background: var(--mobile-button-hover);
++}
++
++:root[data-shell='portal'][data-look='mobile'] .portal-new-session:active {
++  transform: scale(0.94);
++}
++
++:root[data-shell='portal'][data-look='mobile'] .portal-new-session > :not(.portal-new-session-main),
++:root[data-shell='portal'][data-look='mobile'] .portal-new-session-label,
++:root[data-shell='portal'][data-look='mobile'] .portal-new-session .portal-kbd {
++  display: none;
++}
++
++:root[data-shell='portal'][data-look='mobile'] .portal-new-session-main {
++  width: 100%;
++  height: 100%;
++  display: grid;
++  place-items: center;
++  padding: 0;
++  border: 0;
++  border-radius: 999px;
++  background: transparent;
++  color: var(--mobile-ink);
++}
++
++/* The phone's compose glyph (a square with a pencil, assets/mobile-look/new-chat.svg) in place of
++   the chat bubble: the icon is drawn as a mask so it takes the ink in both modes. */
++:root[data-shell='portal'][data-look='mobile'] .portal-new-session-main svg {
++  display: none;
++}
++
++:root[data-shell='portal'][data-look='mobile'] .portal-new-session-main::before {
++  content: '';
++  width: 1.375rem;
++  height: 1.375rem;
++  background-color: currentColor;
++  mask: url('../../assets/mobile-look/new-chat.svg') center / contain no-repeat;
++}
++
++/* Section and machine headings recede: the agents are the list. */
++:root[data-shell='portal'][data-look='mobile'] .portal-section-header,
++:root[data-shell='portal'][data-look='mobile'] [data-slot='gateway-heading'] {
++  color: var(--mobile-ink-2);
++}
++
++:root[data-shell='portal'][data-look='mobile'] .portal-section-count {
++  background: transparent;
++  color: var(--mobile-ink-2);
++}
++
++:root[data-shell='portal'][data-look='mobile'] [data-slot='gateway-group'] {
++  background: transparent;
++  border: 0;
++  box-shadow: none;
++}
++
++/* Agent rows: no card, a round avatar, the name in the body face. */
++:root[data-shell='portal'][data-look='mobile'] [data-slot='agent-heading'] {
++  background: transparent;
++  background-image: none;
++  border-color: transparent;
++  box-shadow: none;
++  border-radius: 0.75rem;
++}
++
++:root[data-shell='portal'][data-look='mobile'] [data-slot='agent-heading']:hover {
++  background: var(--mobile-row-hover);
++}
++
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-outline,
++:root[data-shell='portal'][data-look='mobile'] [data-slot='agent-heading']::before,
++:root[data-shell='portal'][data-look='mobile'] [data-slot='agent-heading']::after {
++  display: none;
++}
++
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-avatar {
++  width: var(--mobile-avatar);
++  height: var(--mobile-avatar);
++  border-radius: 999px;
++}
++
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-name {
++  font-family: var(--mobile-font);
++  font-size: 0.9375rem;
++  font-weight: 500;
++  letter-spacing: -0.01em;
++  color: var(--mobile-ink);
++}
++
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-subtitle {
++  display: none;
++}
++
++/* The tree: one line down from under the avatar, an arm into each chat, the last arm rounding
++   the corner (the phone's session list). */
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-sessions {
++  position: relative;
++  margin-inline-start: var(--mobile-tree-x);
++  padding-inline-start: 0;
++}
++
++
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-sessions .portal-session-item {
++  position: relative;
++}
++
++/* The tree, drawn per chat as on the phone: each chat carries its stretch of the trunk (::after) and
++   its arm (::before); the last chat's trunk and arm are one rounded elbow instead. Every stretch
++   reaches up past the gap under the avatar; the line is opaque, so overlaps never show. */
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-sessions .portal-session-item::before,
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-sessions .portal-session-item::after {
++  content: '';
++  position: absolute;
++  z-index: 1;
++  inset-inline-start: var(--mobile-tree-line);
++  pointer-events: none;
++}
++
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-sessions .portal-session-item::before {
++  top: calc(50% - var(--mobile-tree-stroke) / 2);
++  width: var(--mobile-tree-arm);
++  height: var(--mobile-tree-stroke);
++  background: var(--mobile-line);
++}
++
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-sessions .portal-session-item::after {
++  top: calc(-1 * var(--mobile-tree-reach));
++  bottom: 0;
++  width: var(--mobile-tree-stroke);
++  background: var(--mobile-line);
++}
++
++/* The last chat: one elbow from the trunk into its arm, curving at the corner. */
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-sessions .portal-session-item:not(:has(~ .portal-session-item))::before {
++  display: none;
++}
++
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-sessions .portal-session-item:not(:has(~ .portal-session-item))::after {
++  bottom: calc(50% - var(--mobile-tree-stroke) / 2);
++  width: var(--mobile-tree-arm);
++  background: none;
++  border-inline-start: var(--mobile-tree-stroke) solid var(--mobile-line);
++  border-block-end: var(--mobile-tree-stroke) solid var(--mobile-line);
++  border-end-start-radius: var(--mobile-tree-curve);
++}
++
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-sessions .portal-session-row {
++  min-height: var(--mobile-chat-row);
++  padding-inline-start: calc(var(--mobile-tree-line) + var(--mobile-tree-arm) + 0.5rem);
++  border-radius: 0.625rem;
++  font-family: var(--mobile-font);
++  font-size: 0.875rem;
++  color: var(--mobile-ink);
++}
++
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-sessions .portal-session-title {
++  color: var(--mobile-ink);
++  font-weight: 400;
++}
++
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-sessions .portal-session-meta {
++  font-family: var(--mobile-font);
++  font-size: 0.8125rem;
++  letter-spacing: 0;
++  text-transform: none;
++  color: var(--mobile-ink-2);
++  font-variant-numeric: tabular-nums;
++}
++
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-sessions .portal-session-more-row {
++  color: var(--mobile-ink-2);
++  padding-inline-start: calc(var(--mobile-tree-line) + var(--mobile-tree-arm) + 0.5rem);
++}
++
++/* The open chat and a hovered one: the phone's quiet grey, no tinted pill, no rim. Set on the
++   sidebar itself, where the redesign defines these. */
++:root[data-shell='portal'][data-look='mobile'] .portal-sidebar {
++  --portal-sidebar-hover: var(--mobile-row-hover);
++  --portal-sidebar-row-selected: var(--mobile-row-active);
++  --portal-sidebar-row-selected-shadow: none;
++  --portal-sidebar-row-selected-ink: var(--mobile-ink);
++}
++
++/* The highlight starts after the tree's arm, so the line stays whole beside the open chat. */
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-sessions .portal-session-row::before,
++:root[data-shell='portal'][data-look='mobile'] .portal-agent-sessions .portal-session-row::after {
++  inset-inline-start: calc(var(--mobile-tree-line) + var(--mobile-tree-arm) + 0.125rem);
++}
++
++/* The compose button's glyph sits dead centre: its row's label and key caps are gone, so the grid
++   they laid out in collapses to the icon alone. */
++:root[data-shell='portal'][data-look='mobile'] .portal-new-session > .portal-new-session-main {
++  display: grid;
++  grid-template-columns: none;
++  place-content: center;
++  place-items: center;
++  width: 100%;
++  height: 100%;
++}
++
++/* Room under the last chat for the floating compose button, so the list scrolls clear of it. */
++:root[data-shell='portal'][data-look='mobile'] .portal-sidebar .portal-section:last-child .portal-section-scroll {
++  padding-block-end: calc(var(--mobile-round-lg) + 1.5rem);
++}
++
++/* ── Window chrome: no brand tile, clean toggles ─────────────────────────── */
++/* The blue wing tile leaves the rail's corner. Its button still opens and closes the rail, so it
++   stays as a quiet line glyph (assets/mobile-look/sidebar-toggle.svg); the decorative compact badge
++   goes entirely. */
++:root[data-shell='portal'][data-look='mobile'] .portal-nav-wing-badge {
++  width: 1.75rem;
++  height: 1.75rem;
++  /* Centred on the rail's icon column below it (its 20px glyph lines up with theirs). */
++  margin-inline-start: -0.25rem;
++  border-radius: 999px;
++  background-color: transparent;
++  color: var(--mobile-ink-2);
++}
++
++:root[data-shell='portal'][data-look='mobile'] span.portal-nav-wing-badge,
++:root[data-shell='portal'][data-look='mobile'] .portal-nav-wing-glyph {
++  display: none;
++}
++
++:root[data-shell='portal'][data-look='mobile'] button.portal-nav-wing-badge::before {
++  content: '';
++  position: absolute;
++  inset: 0.25rem;
++  background: currentcolor;
++  mask: url('../../assets/mobile-look/sidebar-toggle.svg') center / contain no-repeat;
++}
++
++:root[data-shell='portal'][data-look='mobile'] button.portal-nav-wing-badge:is(:hover, :active) {
++  background-color: var(--mobile-row-hover);
++  color: var(--mobile-ink);
++}
++
++/* Agents: a smooth robot head in place of the pixel robot. The pixel art is an inline mask
++   (simplified-global-nav.tsx), so only !important replaces it. */
++:root[data-shell='portal'][data-look='mobile'] .portal-rail-robot {
++  mask-image: url('../../assets/mobile-look/agents.svg') !important;
++  mask-size: contain !important;
++  mask-position: center !important;
++  mask-repeat: no-repeat !important;
++}
++
++/* The rail's resize edge: grey while hovered and dragged, never the brand blue. */
++:root[data-shell='portal'][data-look='mobile'] .portal-nav-resize-handle:hover::after {
++  background: var(--mobile-line);
++}
++
++:root[data-shell='portal'][data-look='mobile'] [data-dragging='true'] .portal-nav-resize-handle::after {
++  background: var(--mobile-ink-3);
++}
++
++/* The strip the status bar sits in, under the chat only: the chat's own background from the chat's
++   left edge (--workspace-left, kept live by pane-shell/geometry.ts through sidebar drags and
++   collapses) to the window's end. The rail and chat sidebar keep the darker shade beneath them. */
++@media (min-width: 640px) {
++  :root[data-shell='portal'][data-look='mobile'] [data-slot='portal-status-bar']::after {
++    content: '';
++    position: fixed;
++    z-index: -1;
++    inset-inline-start: var(--workspace-left, 0px);
++    inset-inline-end: 0;
++    inset-block-end: 0;
++    block-size: var(--portal-workspace-inset-bottom);
++    background: var(--mobile-bg);
++    pointer-events: none;
++  }
++}
++
++/* The status bar's toggle: the same panel glyph drawn as a smooth line, on the phone's round chip. */
++:root[data-shell='portal'][data-look='mobile'] [data-slot='portal-status-bar-toggle'] {
++  border-radius: 999px;
++  color: var(--mobile-ink-2);
++}
++
++:root[data-shell='portal'][data-look='mobile'] [data-slot='portal-status-bar-toggle'] > span {
++  width: 1rem;
++  height: 1rem;
++  mask-image: url('../../assets/mobile-look/status-bar-toggle.svg');
++}
++
++:root[data-shell='portal'][data-look='mobile'] [data-slot='portal-status-bar-toggle']:hover {
++  color: var(--mobile-ink);
++}
++
++:root[data-shell='portal'][data-look='mobile']
++  [data-slot='portal-status-bar']:not([data-open])
++  [data-slot='portal-status-bar-toggle'] {
++  border: 0.5px solid var(--mobile-button-edge);
++  background: var(--mobile-button);
++  box-shadow: var(--mobile-button-shadow);
++}
++
++/* ── No section lines ───────────────────────────────────────────────────── */
++/* The phone separates by colour and space, never by rules: no frame around the workspace, no line
++   under the tab bar, no resting line on the pane divider (it shows while hovered or focused), and
++   the tab bar sits on the chat's own colour instead of reading as a band of its own. */
++:root[data-shell='portal'][data-look='mobile'] [data-slot='layout-tree'] {
++  border-color: transparent;
++}
++
++/* The workspace is not a card floating inside the window: it runs to the window's top and end
++   edges (the status bar keeps its room below). */
++:root[data-shell='portal'][data-look='mobile'] [data-slot='layout-cover'] {
++  margin-block-start: 0;
++  margin-inline-end: 0;
++}
++
++:root[data-shell='portal'][data-look='mobile'] [data-tree-group] > [data-panel-header] {
++  background: var(--mobile-bg);
++}
++
++:root[data-shell='portal'][data-look='mobile'] [data-tree-group] > [data-panel-header]::after {
++  display: none;
++}
++
++:root[data-shell='portal'][data-look='mobile'] [role='separator'].cursor-col-resize > span {
++  opacity: 0;
++}
++
++:root[data-shell='portal'][data-look='mobile'] [role='separator'].cursor-col-resize:is(:hover, :focus-visible) > span {
++  opacity: 1;
++}
++
++/* The composer's status row (folder, branch, diff) stays; only the rule under it goes. */
++:root[data-shell='portal'][data-look='mobile'] [data-portal-composer] [data-slot='status-row'] {
++  border-bottom-color: transparent;
++}
++
++/* ── Chat: the phone's header and bubbles ───────────────────────────────── */
++/* The floating agent chip is the phone's header: the agent's avatar and name, no box. */
++:root[data-shell='portal'][data-look='mobile'] .chat-agent-chip {
++  background: transparent;
++  border-color: transparent;
++  box-shadow: none;
++  gap: 0.625rem;
++  font-family: var(--mobile-font);
++  font-size: 1rem;
++  font-weight: 600;
++  letter-spacing: -0.01em;
++}
++
++:root[data-shell='portal'][data-look='mobile'] .chat-agent-chip:hover {
++  background: var(--mobile-row-hover);
++}
++
++/* The chat bar's toggles are the phone's round "…" buttons. */
++:root[data-shell='portal'][data-look='mobile'] .portal-chat-bar-tools :is(button, a)[data-size][data-variant] {
++  width: 2.25rem;
++  height: 2.25rem;
++  border-radius: 999px;
++  background: var(--mobile-button);
++  border: 0.5px solid var(--mobile-button-edge);
++  box-shadow: var(--mobile-button-shadow);
++  color: var(--mobile-ink);
++}
++
++:root[data-shell='portal'][data-look='mobile'] .portal-chat-bar-tools :is(button, a)[data-size][data-variant]:hover {
++  background: var(--mobile-button-hover);
++}
++
++/* Open chats as pills, not slabs, with no rule between them. */
++:root[data-shell='portal'][data-look='mobile'] [data-zone-tabstrip] [role='tab'][data-pane-tab-id] {
++  border-radius: 999px;
++  border-inline-start-color: transparent;
++}
++
++/* The prompt: the phone's bubble, rounder, its tail corner tucked toward the sender. */
++:root[data-shell='portal'][data-look='mobile'] .composer-human-message {
++  border-radius: 1.25rem 1.25rem 0.375rem 1.25rem;
++  background: var(--mobile-field);
++  border: 0.5px solid var(--mobile-hair);
++  font-family: var(--mobile-font);
++}
++
++:root[data-shell='portal'][data-look='mobile'] [data-slot='aui_thread-viewport'] {
++  font-family: var(--mobile-font);
++}
++
++/* ── Composer: a pill that opens into a card on focus ──────────────────── */
++/* The status row (folder, branch, diff count; [data-slot='status-row']) stays visible closed and
++   open: it is the desktop's own, with no phone equivalent, and the look never hides it. */
++:root[data-shell='portal'][data-look='mobile'] [data-portal-composer] [data-slot='composer-surface'] {
++  border-radius: var(--mobile-composer-radius);
++  background: var(--mobile-field);
++  box-shadow: var(--mobile-button-shadow);
++  overflow: hidden;
++}
++
++:root[data-shell='portal'][data-look='mobile'] [data-portal-composer] [data-slot='composer-surface'] > .bg-\(--composer-fill\) {
++  background: var(--mobile-field);
++  border-radius: inherit;
++}
++
++/* The card's edge is the phone's hairline, focused or not, in both modes. !important and the doubled
++   :root only to meet the redesign's own (portal-composer.css), which is !important and adds .dark and
++   :focus-within to its selectors. */
++:root:root[data-shell='portal'][data-look='mobile'] [data-portal-composer] [data-slot='composer-surface']:is(*, :focus-within) {
++  border: 0.5px solid var(--mobile-button-edge) !important;
++}
++
++/* No spectrum edge: the phone's card has no focus stripe. */
++:root[data-shell='portal'][data-look='mobile'] .portal-composer-edge {
++  display: none;
++}
++
++/* The primary move (Talk when empty, Send once there is a draft) is the phone's round button: the
++   blue mic while the pill is closed, then a quiet round arrow that lights up once there is text. */
++:root[data-shell='portal'][data-look='mobile'] [data-portal-composer] .portal-composer-trail button {
++  width: 2.75rem;
++  height: 2.75rem;
++  margin-block: 0;
++  border-radius: 999px;
++}
++
++/* The inner layer that holds the rows (composer-fade) inherits the card's radius, and its edge runs
++   flush along the round button, so its corner shaved the circle. The card itself rounds and clips, so
++   the layer inside it stays square. */
++:root[data-shell='portal'][data-look='mobile'] [data-portal-composer] [data-slot='composer-fade'] {
++  border-radius: 0;
++}
++
++/* Open, the voice options sit a breath away from the round button, as the phone's mic does from Send. */
++:root[data-shell='portal'][data-look='mobile']
++  [data-portal-composer]
++  .portal-composer-body:is([data-mobile-open], [data-expanded])
++  .portal-composer-trail {
++  margin-inline-start: 0.375rem;
++}
++
++/* The trail and its row size to the round button (the base look pins them to a 26px strip and lets
++   the button hang out of it), so the button centres on the pill's row. */
++:root[data-shell='portal'][data-look='mobile'] [data-portal-composer] :is(.portal-composer-trail, .portal-composer-actions) {
++  height: auto;
++  min-height: 0;
++}
++
++:root[data-shell='portal'][data-look='mobile']
++  [data-portal-composer]
++  .portal-composer-body:not([data-mobile-open], [data-expanded])
++  .portal-composer-talk {
++  background: var(--mobile-mic);
++  border: 0.5px solid var(--mobile-mic-edge);
++  color: var(--mobile-ink);
++}
++
++/* Open and still empty, Talk waits as the phone's quiet grey circle until there is something to send. */
++:root[data-shell='portal'][data-look='mobile']
++  [data-portal-composer]
++  .portal-composer-body:is([data-mobile-open], [data-expanded])
++  .portal-composer-talk {
++  background: var(--mobile-chip);
++  border: 0;
++  color: var(--mobile-ink);
++}
++
++/* Send: the phone's round arrow, ink on the canvas, not the brand blue. */
++:root[data-shell='portal'][data-look='mobile'] [data-portal-composer] .portal-composer-trail .portal-composer-send {
++  background: var(--mobile-ink);
++  color: var(--mobile-bg);
++  border: 0;
++}
++
++:root[data-shell='portal'][data-look='mobile'] [data-portal-composer] .portal-composer-trail .portal-composer-send:disabled {
++  background: var(--mobile-chip);
++  color: var(--mobile-ink-2);
++}
++
++/* Closed, the voice options chevron and the reasoning pill wait for the open card. */
++:root[data-shell='portal'][data-look='mobile']
++  [data-portal-composer]
++  .portal-composer-body:not([data-mobile-open], [data-expanded])
++  :is(.portal-composer-voice-toggle, .portal-composer-mic, .portal-composer-model > :not(:first-child)) {
++  display: none;
++}
++
++/* The model's mark (model-pill.tsx): the phone's small square chip before the name. */
++:root[data-shell='portal'][data-look='mobile'] [data-portal-composer] .portal-composer-model-mark {
++  display: inline-grid;
++  place-items: center;
++  min-width: 1.5rem;
++  height: 1.5rem;
++  padding-inline: 0.375rem;
++  border-radius: 0.375rem;
++  background: var(--mobile-chip);
++  color: var(--mobile-ink-2);
++  font-family: var(--mobile-font);
++  font-size: 0.6875rem;
++  font-weight: 650;
++}
++
++:root[data-shell='portal'][data-look='mobile'] [data-portal-composer] .portal-composer-model-name {
++  font-family: var(--mobile-font);
++  color: var(--mobile-ink-2);
++}
++
++/* Open, the model row reads like the phone's: mark, name, "•", effort, all in the quiet ink. */
++:root[data-shell='portal'][data-look='mobile'] [data-portal-composer] .portal-composer-model button {
++  gap: 0.5rem;
++  color: var(--mobile-ink-2);
++  font-family: var(--mobile-font);
++}
++:root[data-shell='portal'][data-look='mobile'] [data-portal-composer] .portal-composer-body {
++  font-family: var(--mobile-font);
++}
++
++/* Open (focused, or holding a draft: use-mobile-composer-open.ts, which also animates the change),
++   the card lays out the way a long draft does: the draft on its own line, the controls under it. */
++:root[data-shell='portal'][data-look='mobile'] [data-portal-composer] .portal-composer-body[data-mobile-open] {
++  grid-template-columns: auto minmax(0, 1fr) auto;
++  grid-template-areas:
++    'q q q'
++    'chips chips chips'
++    'field field field'
++    'add . tools';
++  row-gap: 2px;
++}
++
++:root[data-shell='portal'][data-look='mobile']
++  [data-portal-composer]
++  .portal-composer-body[data-mobile-open]
++  .portal-composer-field {
++  padding: 4px 6px 2px;
++}
++
++
++/* Closed, the pill's one row is as tall as its round mic (44px) and centres everything on it, so the
++   mic sits inside the pill with the same small margin all round instead of being cut by the row. */
++:root[data-shell='portal'][data-look='mobile']
++  [data-portal-composer]
++  .portal-composer-body:not([data-mobile-open], [data-expanded]) {
++  min-height: 2.75rem;
++  align-items: center;
++}
++
++:root[data-shell='portal'][data-look='mobile'] [data-portal-composer] [data-slot='composer-surface'] {
++  padding-block-end: 7px;
++}
++
++/* Closed, the pill keeps only what the phone shows: +, the draft, the model's mark and the mic. */
++:root[data-shell='portal'][data-look='mobile']
++  [data-portal-composer]
++  .portal-composer-body:not([data-mobile-open], [data-expanded])
++  :is(.portal-composer-model-name, .portal-composer-pill-caret) {
++  display: none;
++}
++
++
++/* ── The icon rail, switched off (Settings › Appearance › Icon rail; store/mobile-look.ts) ───── */
++/* The rail folds to nothing and the chats list slides into its place. Everything that reserves the
++   rail's room reads --portal-rail-width (set inline by simplified-global-nav.tsx, so only !important
++   reaches it). The width only animates while [data-rail-motion] is on, right after the switch, so a
++   drag of the rail's edge still follows the pointer exactly. */
++:root[data-shell='portal'][data-look='mobile'][data-rail='hidden'] {
++  --portal-rail-width: 0px !important;
++}
++
++:root[data-shell='portal'][data-look='mobile'][data-rail='hidden'] .portal-rail {
++  width: 0 !important;
++  min-width: 0 !important;
++  padding-inline: 0 !important;
++  overflow: hidden;
++  opacity: 0;
++  visibility: hidden;
++  pointer-events: none;
++}
++
++:root[data-shell='portal'][data-look='mobile'][data-rail-motion] .portal-rail {
++  /* Its content would otherwise hold it open at full width the moment it starts to come back. */
++  min-width: 0 !important;
++  transition:
++    width 360ms var(--mobile-ease),
++    padding 360ms var(--mobile-ease),
++    opacity 220ms var(--mobile-ease);
++}
++
++/* Hiding, the rail stays visible while it folds; showing, it is visible at once. */
++:root[data-shell='portal'][data-look='mobile'][data-rail-motion][data-rail='hidden'] .portal-rail {
++  transition:
++    width 360ms var(--mobile-ease),
++    padding 360ms var(--mobile-ease),
++    opacity 220ms var(--mobile-ease),
++    visibility 0s linear 360ms;
++}
++
++/* The mockup centres the 40px controls in a 64px header. Leave room for the native
++   window buttons on desktop. Compact drawers have their own window controls above. */
++:root[data-shell='portal'][data-look='mobile'][data-rail='hidden'] .portal-sidebar-head {
++  padding-block: 0.75rem;
++  padding-inline: 0.875rem;
++  gap: 0;
++  flex-wrap: wrap;
++}
++
++@media (min-width: 640px) {
++  :root[data-shell='portal'][data-look='mobile'][data-rail='hidden'] .portal-sidebar-head {
++    padding-inline-start: max(86px, var(--window-native-start, 0px));
++  }
++}
++
++:root[data-shell='portal'][data-look='mobile'][data-rail='hidden'] .portal-sidebar-settings svg {
++  width: 1.125rem;
++  height: 1.125rem;
++}
++
++:root[data-shell='portal'][data-look='mobile'][data-rail='hidden'] [data-slot='portal-sidebar-head-actions'] {
++  margin-inline-start: auto;
++  gap: 0.625rem;
++}
++
++:root[data-shell='portal'][data-look='mobile'][data-rail-motion] .portal-sidebar-head {
++  transition: padding 360ms var(--mobile-ease);
++}
++
++/* Remove the invisible title's flex slot. */
++:root[data-shell='portal'][data-look='mobile'][data-rail='hidden'] .portal-sidebar-brand {
++  display: none;
++}
++
++/* ── Popups: the phone's raised sheet ─────────────────────────────────────── */
++/* Every popup — the notification tray, menus, right-click menus, popovers, selects and dialogs —
++   is one surface: the raised grey (white in light), rounder corners, a hairline and a soft drop. */
++:root[data-shell='portal'][data-look='mobile'] :is(
++    [data-slot='notification-tray'],
++    [data-slot='popover-content'],
++    [data-slot='dropdown-menu-content'],
++    [data-slot='dropdown-menu-sub-content'],
++    [data-slot='context-menu-content'],
++    [data-slot='context-menu-sub-content'],
++    [data-slot='select-content'],
++    [data-slot='dialog-content']
++  ) {
++  border: 0;
++  border-radius: 1rem;
++  background: var(--mobile-popover);
++  box-shadow: var(--mobile-popover-shadow);
++  color: var(--mobile-ink);
++  font-family: var(--mobile-font);
++}
++
++:root[data-shell='portal'][data-look='mobile'] [data-slot='dialog-content'] {
++  border-radius: 1.25rem;
++}
++
++/* Menu rows: rounded, a quiet fill under the pointer. */
++:root[data-shell='portal'][data-look='mobile']
++  :is(
++    [data-slot='dropdown-menu-item'],
++    [data-slot='dropdown-menu-checkbox-item'],
++    [data-slot='dropdown-menu-radio-item'],
++    [data-slot='dropdown-menu-sub-trigger'],
++    [data-slot='context-menu-item'],
++    [data-slot='context-menu-checkbox-item'],
++    [data-slot='context-menu-sub-trigger'],
++    [data-slot='select-item'],
++    [data-slot='command-item']
++  ) {
++  border-radius: 0.5rem;
++}
++
++:root[data-shell='portal'][data-look='mobile']
++  :is(
++    [data-slot='dropdown-menu-item'],
++    [data-slot='dropdown-menu-checkbox-item'],
++    [data-slot='dropdown-menu-radio-item'],
++    [data-slot='dropdown-menu-sub-trigger'],
++    [data-slot='context-menu-item'],
++    [data-slot='context-menu-checkbox-item'],
++    [data-slot='context-menu-sub-trigger'],
++    [data-slot='select-item'],
++    [data-slot='command-item']
++  ):is([data-highlighted], [data-selected='true']) {
++  background: var(--mobile-row-active);
++  color: var(--mobile-ink);
++}
++
++:root[data-shell='portal'][data-look='mobile'] :is([data-slot='dropdown-menu-separator'], [data-slot='context-menu-separator']) {
++  background: var(--mobile-hair);
++}
++
++/* Tooltips: a small rounded label on the raised grey. */
++:root[data-shell='portal'][data-look='mobile'] [data-slot='tooltip-content'] {
++  border-radius: 0.5rem;
++  background: var(--mobile-popover);
++  box-shadow: var(--mobile-popover-shadow);
++  color: var(--mobile-ink);
++  font-family: var(--mobile-font);
++}
++
++/* A popup's own buttons: the phone's pills — the primary one ink on the sheet, like Send. */
++:root[data-shell='portal'][data-look='mobile'] :is(
++    [data-slot='notification-tray'],
++    [data-slot='popover-content'],
++    [data-slot='dropdown-menu-content'],
++    [data-slot='dropdown-menu-sub-content'],
++    [data-slot='context-menu-content'],
++    [data-slot='context-menu-sub-content'],
++    [data-slot='select-content'],
++    [data-slot='dialog-content']
++  ) :is(button, a)[data-size][data-variant='default'] {
++  border-radius: 999px;
++  background: var(--mobile-ink);
++  color: var(--mobile-bg);
++  padding-inline: 0.875rem;
++}
++
++:root[data-shell='portal'][data-look='mobile'] :is(
++    [data-slot='notification-tray'],
++    [data-slot='popover-content'],
++    [data-slot='dropdown-menu-content'],
++    [data-slot='dropdown-menu-sub-content'],
++    [data-slot='context-menu-content'],
++    [data-slot='context-menu-sub-content'],
++    [data-slot='select-content'],
++    [data-slot='dialog-content']
++  ) :is(button, a)[data-size][data-variant]:not([data-variant='default'], [data-variant='text'], [data-variant='link'], [data-variant='grip']) {
++  border-radius: 999px;
++}
++
++/* The notification tray: no wing watermark, its cards the phone's soft grey, its count a pill. */
++:root[data-shell='portal'][data-look='mobile'] .discovery-tray-grain,
++:root[data-shell='portal'][data-look='mobile'] .discovery-tray-wing {
++  display: none;
++}
++
++:root[data-shell='portal'][data-look='mobile'] .discovery-tray-card {
++  border: 0;
++  border-radius: 0.875rem;
++  background: var(--mobile-field);
++}
++
++:root[data-shell='portal'][data-look='mobile'] .discovery-tray-count {
++  border-radius: 999px;
++  padding-inline: 0.4375rem;
++  background: var(--mobile-chip);
++  color: var(--mobile-ink);
++}
++
++/* ── Motion: hover and press, like the phone's ────────────────────────────── */
++/* Fills ease in rather than snap; round buttons give a little under the pointer. */
++:root[data-shell='portal'][data-look='mobile']
++  :is(
++    .portal-session-row,
++    [data-slot='agent-heading'],
++    .portal-sidebar-search-toggle,
++    .portal-new-session,
++    .chat-agent-chip,
++    .portal-chat-bar-tools :is(button, a),
++    [data-pane-tab-id],
++    [data-portal-composer] .portal-composer-trail button,
++    [data-portal-composer] .portal-composer-add button,
++    [data-portal-composer] .portal-composer-model button
++  ) {
++  transition:
++    background-color 180ms var(--mobile-ease),
++    color 180ms var(--mobile-ease),
++    box-shadow 180ms var(--mobile-ease),
++    transform 160ms var(--mobile-ease);
++}
++
++:root[data-shell='portal'][data-look='mobile']
++  :is(
++    .portal-new-session,
++    .portal-chat-bar-tools :is(button, a),
++    [data-portal-composer] .portal-composer-trail button:not(:disabled),
++    [data-portal-composer] .portal-composer-add button
++  ):active {
++  transform: scale(0.94);
++}
++
++@media (prefers-reduced-motion: reduce) {
++  :root[data-shell='portal'][data-look='mobile'] * {
++    transition-duration: 0ms !important;
++  }
++
++  :root[data-shell='portal'][data-look='mobile'] :active {
++    transform: none !important;
++  }
++}
+diff --git a/apps/desktop/src/app/settings/appearance-overview.tsx b/apps/desktop/src/app/settings/appearance-overview.tsx
+index 11957bcf5b..8641e2d873 100644
+--- a/apps/desktop/src/app/settings/appearance-overview.tsx
++++ b/apps/desktop/src/app/settings/appearance-overview.tsx
+@@ -20,7 +20,7 @@ import { ArtworkPicker } from '../discovery/make-it-yours'
+ import { $artworkChoice, NO_ARTWORK, setArtworkShown } from '../redesign/artwork'
+ 
+ import { appearanceOverviewCopy } from './appearance-overview-copy'
+-import { AccentRow, ColorModeRow, SidebarViewRow } from './appearance-theme-rows'
++import { AccentRow, ColorModeRow, MobileLookRow, MobileRailRow, SidebarViewRow } from './appearance-theme-rows'
+ import { InterfaceModeSettings, RedesignedInterfaceToggle } from './interface-mode-settings'
+ import { ListRow, RowFootnoteAction, SettingsContent, ToggleRow } from './primitives'
+ import { SettingsCard, SettingsGroup, SettingsPageDescription } from './settings-card'
+@@ -85,6 +85,8 @@ export function AppearanceOverview({ advanced, search }: AppearanceOverviewProps
+           {/* Color mode, accent and sidebar view as titled rows (HADESK-644); Spacing stays in Layout
+               below, since it also sizes every other list. */}
+           <SettingsCard>
++            <MobileLookRow />
++            <MobileRailRow />
+             <ColorModeRow />
+             <AccentRow />
+             <SidebarViewRow />
+diff --git a/apps/desktop/src/app/settings/appearance-theme-copy.ts b/apps/desktop/src/app/settings/appearance-theme-copy.ts
+index 21730ca46a..333bf30a7f 100644
+--- a/apps/desktop/src/app/settings/appearance-theme-copy.ts
++++ b/apps/desktop/src/app/settings/appearance-theme-copy.ts
+@@ -9,6 +9,10 @@ export interface AppearanceThemeCopy {
+   colorMode: Row
+   accent: Row
+   sidebarView: string
++  /** The Mobile look (store/mobile-look.ts): the chat dressed like Hermes on iOS. */
++  mobileLook: Row
++  /** The Mobile look's icon rail switch. */
++  mobileRail: Row
+   /** Each look's name under its thumbnail, and the one-liner the row shows while it is pointed at or chosen. */
+   sidebarViews: Record<PortalSidebarStyle, Row>
+ }
+@@ -17,6 +21,8 @@ const COPY: Record<BundledLocale, AppearanceThemeCopy> = {
+   en: {
+     colorMode: ['Color mode', 'Use light or dark colors, or follow your system setting.'],
+     accent: ['Accent', 'Set the color for highlights and selected controls.'],
++    mobileLook: ['Mobile look', 'Match Hermes on iPhone: a flat canvas, round buttons, chats on a tree under each agent, and a composer that opens on click.'],
++    mobileRail: ['Icon rail', 'Show the column of icons on the left. Off, the chats move into its place and Settings sits at their top left, as on iPhone.'],
+     sidebarView: 'Sidebar view',
+     sidebarViews: {
+       cards: ['Default', 'Spacious cards, best if you run a few agents on one device.'],
+@@ -27,6 +33,8 @@ const COPY: Record<BundledLocale, AppearanceThemeCopy> = {
+   zh: {
+     colorMode: ['颜色模式', '使用浅色或深色，或跟随系统设置。'],
+     accent: ['强调色', '设置高亮和已选控件的颜色。'],
++    mobileLook: ['移动端外观', '与 iPhone 上的 Hermes 一致：平整的画布、圆形按钮、每个智能体下的树状对话列表，以及点击后展开的输入框。'],
++    mobileRail: ['图标栏', '显示左侧的图标列。关闭后，对话列表移到它的位置，设置按钮位于列表左上角，与 iPhone 一致。'],
+     sidebarView: '侧边栏视图',
+     sidebarViews: {
+       cards: ['默认', '宽敞的卡片，适合在一台设备上运行少量智能体。'],
+@@ -37,6 +45,8 @@ const COPY: Record<BundledLocale, AppearanceThemeCopy> = {
+   'zh-hant': {
+     colorMode: ['色彩模式', '使用淺色或深色，或跟隨系統設定。'],
+     accent: ['強調色', '設定醒目提示與已選控制項的顏色。'],
++    mobileLook: ['行動版外觀', '與 iPhone 上的 Hermes 一致：平整的畫布、圓形按鈕、每個代理程式下的樹狀對話列表，以及點擊後展開的輸入框。'],
++    mobileRail: ['圖示列', '顯示左側的圖示欄。關閉後，對話列表移到它的位置，設定按鈕位於列表左上角，與 iPhone 一致。'],
+     sidebarView: '側邊欄檢視',
+     sidebarViews: {
+       cards: ['預設', '寬敞的卡片，適合在一台裝置上執行少量代理程式。'],
+@@ -47,6 +57,8 @@ const COPY: Record<BundledLocale, AppearanceThemeCopy> = {
+   ja: {
+     colorMode: ['カラーモード', 'ライトかダークを使うか、システム設定に合わせます。'],
+     accent: ['アクセント', 'ハイライトと選択中の操作部品の色です。'],
++    mobileLook: ['モバイルの外観', 'iPhone 版 Hermes に合わせます。フラットな背景、丸いボタン、エージェントごとのツリー状のチャット一覧、クリックで開く入力欄。'],
++    mobileRail: ['アイコンバー', '左側のアイコン列を表示します。オフにすると、チャット一覧がその位置に移り、設定は一覧の左上に置かれます（iPhone と同じ）。'],
+     sidebarView: 'サイドバーの表示',
+     sidebarViews: {
+       cards: ['標準', 'ゆったりしたカード。1台のデバイスで少数のエージェントを使う場合に最適です。'],
+@@ -57,6 +69,8 @@ const COPY: Record<BundledLocale, AppearanceThemeCopy> = {
+   ar: {
+     colorMode: ['وضع الألوان', 'استخدم الألوان الفاتحة أو الداكنة، أو اتبع إعداد النظام.'],
+     accent: ['لون التمييز', 'يحدد لون العناصر المميزة وعناصر التحكم المحددة.'],
++    mobileLook: ['مظهر الجوال', 'يطابق Hermes على iPhone: خلفية مسطحة وأزرار دائرية ومحادثات في شجرة تحت كل وكيل وحقل كتابة يتوسع عند النقر.'],
++    mobileRail: ['شريط الأيقونات', 'إظهار عمود الأيقونات على اليسار. عند إيقافه تنتقل المحادثات إلى مكانه ويظهر زر الإعدادات أعلى يسارها، كما في iPhone.'],
+     sidebarView: 'عرض الشريط الجانبي',
+     sidebarViews: {
+       cards: ['افتراضي', 'بطاقات واسعة، الأفضل إذا كنت تشغّل عددًا قليلًا من الوكلاء على جهاز واحد.'],
+@@ -67,6 +81,8 @@ const COPY: Record<BundledLocale, AppearanceThemeCopy> = {
+   ru: {
+     colorMode: ['Цветовой режим', 'Светлые или тёмные цвета либо как в системе.'],
+     accent: ['Акцент', 'Цвет выделения и выбранных элементов управления.'],
++    mobileLook: ['Мобильный вид', 'Как Hermes на iPhone: ровный фон, круглые кнопки, чаты деревом под каждым агентом и поле ввода, которое раскрывается по щелчку.'],
++    mobileRail: ['Панель значков', 'Показывать столбец значков слева. Если выключить, чаты займут его место, а настройки окажутся в их левом верхнем углу, как на iPhone.'],
+     sidebarView: 'Вид боковой панели',
+     sidebarViews: {
+       cards: ['Стандартный', 'Просторные карточки — удобно, если на устройстве немного агентов.'],
+@@ -77,6 +93,8 @@ const COPY: Record<BundledLocale, AppearanceThemeCopy> = {
+   fr: {
+     colorMode: ['Mode de couleur', 'Couleurs claires ou sombres, ou selon le réglage du système.'],
+     accent: ['Accent', 'La couleur des éléments mis en avant et des commandes sélectionnées.'],
++    mobileLook: ['Apparence mobile', 'Comme Hermes sur iPhone : un fond uni, des boutons ronds, les discussions en arbre sous chaque agent et une zone de saisie qui s’ouvre au clic.'],
++    mobileRail: ['Barre d’icônes', 'Afficher la colonne d’icônes à gauche. Désactivée, les discussions prennent sa place et les Réglages passent en haut à gauche, comme sur iPhone.'],
+     sidebarView: 'Vue de la barre latérale',
+     sidebarViews: {
+       cards: ['Par défaut', 'Des cartes spacieuses, idéales avec quelques agents sur un appareil.'],
+@@ -87,6 +105,8 @@ const COPY: Record<BundledLocale, AppearanceThemeCopy> = {
+   de: {
+     colorMode: ['Farbmodus', 'Helle oder dunkle Farben verwenden oder der Systemeinstellung folgen.'],
+     accent: ['Akzent', 'Die Farbe für Hervorhebungen und ausgewählte Bedienelemente.'],
++    mobileLook: ['Mobile Ansicht', 'Wie Hermes auf dem iPhone: ein flacher Hintergrund, runde Schaltflächen, Chats als Baum unter jedem Agenten und ein Eingabefeld, das sich beim Klicken öffnet.'],
++    mobileRail: ['Symbolleiste', 'Die Symbolspalte links anzeigen. Aus: Die Chats rücken an ihre Stelle und die Einstellungen sitzen oben links, wie auf dem iPhone.'],
+     sidebarView: 'Seitenleistenansicht',
+     sidebarViews: {
+       cards: ['Standard', 'Großzügige Karten, ideal für wenige Agenten auf einem Gerät.'],
+@@ -97,6 +117,8 @@ const COPY: Record<BundledLocale, AppearanceThemeCopy> = {
+   es: {
+     colorMode: ['Modo de color', 'Usa colores claros u oscuros, o sigue el ajuste del sistema.'],
+     accent: ['Acento', 'El color de los resaltados y los controles seleccionados.'],
++    mobileLook: ['Aspecto móvil', 'Como Hermes en iPhone: un fondo liso, botones redondos, los chats en árbol bajo cada agente y un cuadro de texto que se abre al hacer clic.'],
++    mobileRail: ['Barra de iconos', 'Muestra la columna de iconos de la izquierda. Desactivada, los chats ocupan su lugar y Ajustes queda arriba a la izquierda, como en iPhone.'],
+     sidebarView: 'Vista de la barra lateral',
+     sidebarViews: {
+       cards: ['Predeterminada', 'Tarjetas amplias, ideal si usas pocos agentes en un dispositivo.'],
+diff --git a/apps/desktop/src/app/settings/appearance-theme-rows.tsx b/apps/desktop/src/app/settings/appearance-theme-rows.tsx
+index 4aa9ca2b52..2132dd643c 100644
+--- a/apps/desktop/src/app/settings/appearance-theme-rows.tsx
++++ b/apps/desktop/src/app/settings/appearance-theme-rows.tsx
+@@ -7,6 +7,7 @@ import { useI18n } from '@/i18n'
+ import { triggerHaptic } from '@/lib/haptics'
+ import { recordIaAction } from '@/store/ia-metrics'
+ import { themeModePick } from '@/store/ia-metrics-contract'
++import { $mobileLook, $mobileRail, setMobileLook, setMobileRail } from '@/store/mobile-look'
+ import {
+   $portalSidebarStyle,
+   PORTAL_SIDEBAR_STYLES,
+@@ -18,7 +19,7 @@ import { useTheme } from '@/themes/context'
+ import { AccentSwatches } from '../discovery/make-it-yours'
+ 
+ import { appearanceThemeCopy } from './appearance-theme-copy'
+-import { ListRow } from './primitives'
++import { ListRow, ToggleRow } from './primitives'
+ import { SETTING_IDS, settingElementId } from './settings-manifest'
+ 
+ const MODES = ['system', 'light', 'dark'] as const
+@@ -202,3 +203,41 @@ export function SidebarViewRow() {
+     />
+   )
+ }
++
++/** The Mobile look (store/mobile-look.ts): on by default; off restores the redesign's own look. */
++export function MobileLookRow() {
++  const { locale } = useI18n()
++  const [title, description] = appearanceThemeCopy(locale).mobileLook
++
++  return (
++    <ToggleRow
++      checked={useStore($mobileLook)}
++      description={description}
++      id={settingElementId(SETTING_IDS.appearance.mobileLook)}
++      label={title}
++      onChange={setMobileLook}
++    />
++  )
++}
++
++/** The Mobile look's icon rail: only offered while the look is on, since only the look can hide it. */
++export function MobileRailRow() {
++  const { locale } = useI18n()
++  const [title, description] = appearanceThemeCopy(locale).mobileRail
++  const mobileLook = useStore($mobileLook)
++  const shown = useStore($mobileRail)
++
++  if (!mobileLook) {
++    return null
++  }
++
++  return (
++    <ToggleRow
++      checked={shown}
++      description={description}
++      id={settingElementId(SETTING_IDS.appearance.mobileRail)}
++      label={title}
++      onChange={setMobileRail}
++    />
++  )
++}
+diff --git a/apps/desktop/src/app/settings/index.tsx b/apps/desktop/src/app/settings/index.tsx
+index 45cb502833..97ae6b7acc 100644
+--- a/apps/desktop/src/app/settings/index.tsx
++++ b/apps/desktop/src/app/settings/index.tsx
+@@ -45,6 +45,7 @@ import { $activeConnectionId } from '@/store/connections'
+ import { recordFeatureUse, settingsArea } from '@/store/desktop-metrics'
+ import { bindingsFor } from '@/store/keybinds'
+ import { $localModelsEnabled } from '@/store/local-models-flag'
++import { $mobileLook, $mobileRail } from '@/store/mobile-look'
+ import { $settingsScopeProfile } from '@/store/settings-scope'
+ import { usePortalShell } from '@/store/shell-variant'
+ 
+@@ -370,7 +371,11 @@ export function SettingsView({ onClose, onConfigSaved, onMainModelChanged, statu
+   const { hash, pathname, search } = useLocation()
+   useSettingsTypeToSearch()
+ 
+-  const { showsHome, onBack } = useSettingsNavigation(simplified, search)
++  const { showsHome, onBack: pageBack } = useSettingsNavigation(simplified, search)
++  const mobileLook = useStore($mobileLook)
++  const railShown = useStore($mobileRail)
++  // With the Mobile look's rail hidden, Back on the Settings home is the way out of Settings.
++  const onBack = pageBack === null && mobileLook && !railShown ? onClose : pageBack
+ 
+   const openAgentSettings = () => {
+     const query = new URLSearchParams({ agentProfile: scopeProfile, panel: 'settings' })
+diff --git a/apps/desktop/src/app/settings/settings-manifest.ts b/apps/desktop/src/app/settings/settings-manifest.ts
+index c2b33f3da5..1c50a08c9c 100644
+--- a/apps/desktop/src/app/settings/settings-manifest.ts
++++ b/apps/desktop/src/app/settings/settings-manifest.ts
+@@ -4,6 +4,7 @@ import { isLocalGatewayTarget } from '@/lib/gateway-autostart'
+ import { servedByHermesCloud } from '@/lib/hermes-cloud-host'
+ import { hostHas } from '@/lib/host-capabilities'
+ import { isBrowserHostedDesktop } from '@/lib/platform'
++import { $mobileLook } from '@/store/mobile-look'
+ import { NATIVE_NOTIFICATION_KINDS } from '@/store/native-notifications'
+ import { canUseQuickEntry } from '@/store/quick-entry'
+ import { $connection } from '@/store/session'
+@@ -385,6 +386,26 @@ export const SETTINGS_MANIFEST = {
+         return { label: theme.sidebarView, description: theme.sidebarViews.cards[1] }
+       }
+     },
++    mobileLook: {
++      subpage: 'general',
++      keywords: ['mobile', 'iphone', 'ios', 'phone', 'look', 'style', 'round', 'tree', 'flat'],
++      available: portal => portal,
++      copy: (_t, _portal, locale) => {
++        const [label, description] = appearanceThemeCopy(locale).mobileLook
++
++        return { label, description }
++      }
++    },
++    mobileRail: {
++      subpage: 'general',
++      keywords: ['rail', 'icons', 'sidebar', 'left', 'hide', 'navigation', 'mobile', 'iphone'],
++      available: portal => portal && $mobileLook.get(),
++      copy: (_t, _portal, locale) => {
++        const [label, description] = appearanceThemeCopy(locale).mobileRail
++
++        return { label, description }
++      }
++    },
+     artwork: {
+       subpage: 'general',
+       keywords: ['artwork', 'art', 'background', 'wallpaper', 'canvas', 'visual', 'paint'],
+diff --git a/apps/desktop/src/assets/mobile-look/agents.svg b/apps/desktop/src/assets/mobile-look/agents.svg
+new file mode 100644
+index 0000000000..0194ea9c43
+--- /dev/null
++++ b/apps/desktop/src/assets/mobile-look/agents.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="7.5" width="15" height="12" rx="4"/><path d="M12 7.5V4.5"/><circle cx="12" cy="3.75" r="0.75"/><path d="M9.5 12.75v1.5M14.5 12.75v1.5"/><path d="M2.5 12.5v3M21.5 12.5v3"/></svg>
+diff --git a/apps/desktop/src/assets/mobile-look/new-chat.svg b/apps/desktop/src/assets/mobile-look/new-chat.svg
+new file mode 100644
+index 0000000000..71e6476b61
+--- /dev/null
++++ b/apps/desktop/src/assets/mobile-look/new-chat.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/><path d="M18.4 2.6a2 2 0 0 1 3 3L12 15l-4 1 1-4z"/></svg>
+diff --git a/apps/desktop/src/assets/mobile-look/sidebar-toggle.svg b/apps/desktop/src/assets/mobile-look/sidebar-toggle.svg
+new file mode 100644
+index 0000000000..e9d340b9e9
+--- /dev/null
++++ b/apps/desktop/src/assets/mobile-look/sidebar-toggle.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9.5 4v16"/></svg>
+diff --git a/apps/desktop/src/assets/mobile-look/status-bar-toggle.svg b/apps/desktop/src/assets/mobile-look/status-bar-toggle.svg
+new file mode 100644
+index 0000000000..583588cbed
+--- /dev/null
++++ b/apps/desktop/src/assets/mobile-look/status-bar-toggle.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 15h16"/></svg>
+diff --git a/apps/desktop/src/components/ui/pixel-icon.css b/apps/desktop/src/components/ui/pixel-icon.css
+index a2b796138e..1f5edcbb79 100644
+--- a/apps/desktop/src/components/ui/pixel-icon.css
++++ b/apps/desktop/src/components/ui/pixel-icon.css
+@@ -1,8 +1,8 @@
+-/* Pixel glyphs render only under the portal shell; the gate keeps that explicit. */
++/* Pixel glyphs (and the Mobile look's smooth twins, `data-icon-set='smooth'`) render only under the portal shell; the gate keeps that explicit. */
+ 
+ /* A codicon's pixel twin is sized like the font glyph it replaces — by font-size — so the
+    `[&_svg]:size-*` utilities that buttons apply to Tabler SVGs do not shrink it. */
+-:root[data-shell='portal'] svg.codicon[data-icon-set='pixel'] {
++:root[data-shell='portal'] svg.codicon[data-icon-set] {
+   width: 1em;
+   height: 1em;
+ }
+@@ -20,13 +20,13 @@
+     [data-slot='context-menu-sub-trigger'],
+     [data-slot='command-item']
+   )
+-  > svg[data-icon-set='pixel'] {
++  > svg[data-icon-set] {
+   width: 1rem;
+   height: 1rem;
+ }
+ 
+ /* One place for RTL: glyphs that point along the reading axis mirror. The individual `scale`
+    property composes with any `transform` an owner already sets (disclosure rotations). */
+-:root[data-shell='portal'][dir='rtl'] [data-icon-set='pixel'][data-rtl-mirror] {
++:root[data-shell='portal'][dir='rtl'] [data-icon-set][data-rtl-mirror] {
+   scale: -1 1;
+ }
+diff --git a/apps/desktop/src/components/ui/pixel-icon.tsx b/apps/desktop/src/components/ui/pixel-icon.tsx
+index 8ca46a7606..68a076f8d1 100644
+--- a/apps/desktop/src/components/ui/pixel-icon.tsx
++++ b/apps/desktop/src/components/ui/pixel-icon.tsx
+@@ -1,10 +1,13 @@
+ import './pixel-icon.css'
+ 
++import { useStore } from '@nanostores/react'
+ import { forwardRef } from 'react'
+ import type * as React from 'react'
+ 
+ import { PIXEL_ICONS, type PixelIconName } from '@/lib/pixel-icon-registry'
+ import { KEEP_CLASSIC, RTL_MIRRORED, TABLER_PIXEL, type TablerAlias } from '@/lib/pixel-icons'
++import { SMOOTH_TWIN_FALLBACK, SMOOTH_TWIN_PREFERRED } from '@/lib/smooth-icon-twins'
++import { $mobileLook } from '@/store/mobile-look'
+ import { usePortalPresentation } from '@/store/shell-presentation'
+ 
+ export interface PixelIconProps extends React.SVGProps<SVGSVGElement> {
+@@ -15,6 +18,26 @@ export interface PixelIconProps extends React.SVGProps<SVGSVGElement> {
+  *  browser's default anti-aliasing, as Figma draws these at 12–20px: `crispEdges` snaps the
+  *  2-unit strokes to uneven 1/2px widths at every size that is not a multiple of 24. */
+ export function PixelIcon({ name, ...props }: PixelIconProps) {
++  const smooth = useStore($mobileLook)
++  const Smooth = smooth ? (SMOOTH_TWIN_PREFERRED[name] ?? SMOOTH_TWINS.get(name) ?? SMOOTH_TWIN_FALLBACK[name]) : undefined
++
++  if (Smooth) {
++    const { height, width, ...rest } = props
++
++    return (
++      <Smooth
++        aria-hidden="true"
++        data-icon-set="smooth"
++        data-pixel-icon={name}
++        data-rtl-mirror={RTL_MIRRORED.has(name) ? '' : undefined}
++        focusable="false"
++        size={width ?? height ?? 24}
++        stroke={SMOOTH_STROKE}
++        {...rest}
++      />
++    )
++  }
++
+   const Glyph = PIXEL_ICONS[name]
+ 
+   return (
+@@ -29,6 +52,15 @@ export function PixelIcon({ name, ...props }: PixelIconProps) {
+   )
+ }
+ 
++/** The Mobile look (store/mobile-look.ts) draws line icons, not pixels: the classic glyph, thinner
++ *  and round-capped like Hermes on iOS. */
++const SMOOTH_STROKE = 1.5
++
++/** Each pixel glyph's line twin, as the shell icons in `lib/icons.ts` pair them, so a pixel icon
++ *  named directly (`<PixelIcon name="clock" />`) turns smooth in the Mobile look too. First pairing
++ *  wins; a pixel glyph with no twin stays a pixel glyph. */
++const SMOOTH_TWINS = new Map<PixelIconName, ClassicIcon<ClassicIconProps>>()
++
+ /** The props a classic icon component (Tabler, lucide) shares with the pixel glyph. */
+ interface ClassicIconProps extends Omit<React.SVGProps<SVGSVGElement>, 'ref' | 'stroke'> {
+   size?: number | string
+@@ -50,13 +82,32 @@ export function shellIcon<P extends ClassicIconProps>(classic: ClassicIcon<P>, a
+ 
+   const Classic = classic as ClassicIcon<ClassicIconProps>
+ 
++  if (!SMOOTH_TWINS.has(mapped)) {
++    SMOOTH_TWINS.set(mapped, Classic)
++  }
++
+   const ShellIcon = forwardRef<SVGSVGElement, ClassicIconProps>(function ShellIcon(props, ref) {
+     const portal = usePortalPresentation()
++    const smooth = useStore($mobileLook)
+ 
+     if (!portal) {
+       return <Classic ref={ref} {...props} />
+     }
+ 
++    if (smooth) {
++      // Keeps the pixel name, so styles and tests that find a glyph by `data-pixel-icon` still do.
++      return (
++        <Classic
++          data-icon-set="smooth"
++          data-pixel-icon={mapped}
++          data-rtl-mirror={RTL_MIRRORED.has(mapped) ? '' : undefined}
++          ref={ref}
++          stroke={SMOOTH_STROKE}
++          {...props}
++        />
++      )
++    }
++
+     const { color, size = 24, stroke: _stroke, style, title: _title, ...rest } = props
+ 
+     return (
+diff --git a/apps/desktop/src/lib/pixel-icons.test.tsx b/apps/desktop/src/lib/pixel-icons.test.tsx
+index d89daef9ad..2ebc67b314 100644
+--- a/apps/desktop/src/lib/pixel-icons.test.tsx
++++ b/apps/desktop/src/lib/pixel-icons.test.tsx
+@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest'
+ import { Codicon } from '@/components/ui/codicon'
+ import { ToolIcon } from '@/components/ui/tool-icon'
+ import { ArrowBarToLeft, Bookmark, BookmarkFilled, Plus, Settings, Square, Zap, ZapFilled } from '@/lib/icons'
++import { $mobileLook } from '@/store/mobile-look'
+ import { $shellChoice } from '@/store/shell-variant'
+ 
+ import { CODICON_PIXEL, RTL_MIRRORED } from './pixel-icons'
+@@ -240,3 +241,29 @@ describe('shell-aware icons', () => {
+     expect(RTL_MIRRORED.has('chevron-down')).toBe(false)
+   })
+ })
++
++describe('the Mobile look', () => {
++  afterEach(() => $mobileLook.set(false))
++
++  it('draws smooth line twins in portal, the classic gear included, and pixels again when turned off', () => {
++    $shellChoice.set(true)
++    $mobileLook.set(true)
++    const { container } = render(
++      <>
++        <Codicon name="settings-gear" />
++        <Codicon name="inbox" />
++        <Plus />
++      </>
++    )
++
++    const icons = [...container.querySelectorAll('svg')]
++
++    expect(icons.map(svg => svg.dataset.iconSet)).toEqual(['smooth', 'smooth', 'smooth'])
++    expect(icons[0].classList.contains('tabler-icon-settings')).toBe(true)
++    expect(icons[0].getAttribute('stroke-width')).toBe('1.5')
++
++    act(() => $mobileLook.set(false))
++
++    expect([...container.querySelectorAll('svg')].map(svg => svg.dataset.iconSet)).toEqual(['pixel', 'pixel', 'pixel'])
++  })
++})
+diff --git a/apps/desktop/src/lib/portal-boot.ts b/apps/desktop/src/lib/portal-boot.ts
+index 17ad48f824..c0ebe9bca3 100644
+--- a/apps/desktop/src/lib/portal-boot.ts
++++ b/apps/desktop/src/lib/portal-boot.ts
+@@ -3,6 +3,7 @@ import { installPortalBrowserChrome } from '../app/redesign/browser-chrome'
+ import { installLayoutScale } from '../app/redesign/layout-scale'
+ import { installPageScrollbarGutter } from '../app/redesign/page-scrollbar-gutter'
+ import { installShellSheetAttribute } from '../app/shell/shell-sheet'
++import { installMobileLookAttribute, installMobileRailAttribute } from '../store/mobile-look'
+ import { installPortalAccentAttribute } from '../store/portal-accent'
+ import { installPortalDensityAttribute } from '../store/portal-density'
+ import { installPortalReadingWidthAttribute } from '../store/portal-reading-width'
+@@ -18,6 +19,10 @@ const PORTAL_BOOT_INSTALLERS = [
+   installPortalDensityAttribute,
+   installPortalReadingWidthAttribute,
+   installPortalSidebarStyleAttribute,
++  // The Mobile look (Hermes on iOS), on <html> before the first paint so the redesign never flashes.
++  installMobileLookAttribute,
++  // Its icon rail, shown or hidden, so a hidden rail never flashes in at launch.
++  installMobileRailAttribute,
+   // The launch's artwork (redesign only), on <html> before the first paint so no other art flashes.
+   installArtworkAttributes,
+   // The web app's own UI scale: the redesign lays out for the room it leaves, as under browser zoom.
+diff --git a/apps/desktop/src/lib/smooth-icon-twins.ts b/apps/desktop/src/lib/smooth-icon-twins.ts
+new file mode 100644
+index 0000000000..8d17083ce5
+--- /dev/null
++++ b/apps/desktop/src/lib/smooth-icon-twins.ts
+@@ -0,0 +1,175 @@
++import {
++  type Icon,
++  IconAppWindow,
++  IconArrowBackUp,
++  IconArrowBarToRight,
++  IconArrowDown,
++  IconArrowForwardUp,
++  IconArrowLeft,
++  IconArrowRight,
++  IconArrowsDiagonalMinimize2,
++  IconArrowsHorizontal,
++  IconArrowsLeftRight,
++  IconArrowsMove,
++  IconArticle,
++  IconAspectRatio,
++  IconBackspace,
++  IconBan,
++  IconBellOff,
++  IconBellRinging,
++  IconBooks,
++  IconBraces,
++  IconBrandGithub,
++  IconBroadcast,
++  IconBug,
++  IconCalendar,
++  IconCalendarTime,
++  IconCamera,
++  IconChecks,
++  IconCircleSquare,
++  IconClick,
++  IconCode,
++  IconColumns,
++  IconCompass,
++  IconContrast,
++  IconCopyX,
++  IconCornerUpLeft,
++  IconDeviceDesktop,
++  IconDeviceMobile,
++  IconEdit,
++  IconFile,
++  IconFlag,
++  IconFolderPlus,
++  IconGift,
++  IconGitCommit,
++  IconGitMerge,
++  IconGitPullRequest,
++  IconGrid3x3,
++  IconHeart,
++  IconHome,
++  IconInbox,
++  IconLayoutSidebarRight,
++  IconLeaf,
++  IconList,
++  IconListDetails,
++  IconMailOpened,
++  IconMenu2,
++  IconMinus,
++  IconNote,
++  IconPaperclip,
++  IconPlayerStop,
++  IconRobot,
++  IconScript,
++  IconSection,
++  IconServer,
++  IconSettings,
++  IconShare,
++  IconSparkles,
++  IconSquare,
++  IconSquareArrowRight,
++  IconSquareMinus,
++  IconSquarePlus,
++  IconStarFilled,
++  IconTarget,
++  IconTestPipe,
++  IconTextSize,
++  IconUnlink,
++  IconUser,
++  IconUserMinus,
++  IconUserPlus
++} from '@tabler/icons-react'
++
++import type { PixelIconName } from './pixel-icon-registry'
++
++/**
++ * The Mobile look's line twin for each pixel glyph that `lib/icons.ts` does not already pair with a
++ * Tabler icon (those pair themselves through `shellIcon`). Read by `PixelIcon`: in the Mobile look a
++ * pixel glyph named directly draws its twin, thin and round-capped. A glyph with no twin here or in
++ * `lib/icons.ts` stays a pixel glyph.
++ */
++export const SMOOTH_TWIN_FALLBACK: Partial<Record<PixelIconName, Icon>> = {
++  'a-arrow-up': IconTextSize,
++  'app-windows': IconAppWindow,
++  'arrow-bar-right': IconArrowBarToRight,
++  'arrow-down': IconArrowDown,
++  'arrow-left': IconArrowLeft,
++  'arrow-right': IconArrowRight,
++  'arrow-right-box': IconSquareArrowRight,
++  'arrows-horizontal': IconArrowsHorizontal,
++  'article': IconArticle,
++  'attachment': IconPaperclip,
++  'bell-off': IconBellOff,
++  'bell-ring': IconBellRinging,
++  'braces': IconBraces,
++  'bulletlist': IconList,
++  'calendar': IconCalendar,
++  'camera': IconCamera,
++  'cancel': IconBan,
++  'check-double': IconChecks,
++  'circle-square': IconCircleSquare,
++  'cloud-server': IconServer,
++  'code': IconCode,
++  'collapse': IconArrowsDiagonalMinimize2,
++  'compass': IconCompass,
++  'computer': IconDeviceDesktop,
++  'copy-x': IconCopyX,
++  'corner-up-left': IconCornerUpLeft,
++  'date-time': IconCalendarTime,
++  'debug': IconBug,
++  'delete': IconBackspace,
++  'file': IconFile,
++  'flag': IconFlag,
++  'folder-plus': IconFolderPlus,
++  'forward': IconArrowForwardUp,
++  'gear': IconSettings,
++  'gift': IconGift,
++  'git-commit': IconGitCommit,
++  'git-merge': IconGitMerge,
++  'git-pull-request': IconGitPullRequest,
++  'github': IconBrandGithub,
++  'grid-3x3': IconGrid3x3,
++  'heart': IconHeart,
++  'home': IconHome,
++  'inbox': IconInbox,
++  'invert': IconContrast,
++  'leaf': IconLeaf,
++  'library': IconBooks,
++  'list-box': IconListDetails,
++  'mail-open': IconMailOpened,
++  'menu': IconMenu2,
++  'minus': IconMinus,
++  'minus-box': IconSquareMinus,
++  'move': IconArrowsMove,
++  'note': IconNote,
++  'pen-square': IconEdit,
++  'plus-box': IconSquarePlus,
++  'proportions': IconAspectRatio,
++  'radio': IconBroadcast,
++  'redo': IconArrowForwardUp,
++  'robot': IconRobot,
++  'script': IconScript,
++  'section': IconSection,
++  'share': IconShare,
++  'sidebar-right': IconLayoutSidebarRight,
++  'smartphone': IconDeviceMobile,
++  'sort-horizontal': IconArrowsLeftRight,
++  'sparkle': IconSparkles,
++  'square': IconSquare,
++  'square-cursor': IconClick,
++  'star-filled': IconStarFilled,
++  'stop': IconPlayerStop,
++  'target': IconTarget,
++  'test-tube': IconTestPipe,
++  'text-colums': IconColumns,
++  'undo': IconArrowBackUp,
++  'unlink': IconUnlink,
++  'user': IconUser,
++  'user-minus': IconUserMinus,
++  'user-plus': IconUserPlus
++}
++
++/** Twins that win over the pairing `lib/icons.ts` makes: the classic gear, not Tabler's hexagon
++ *  `Settings2`, for the settings cog (the rail's Settings, every "settings" button). */
++export const SMOOTH_TWIN_PREFERRED: Partial<Record<PixelIconName, Icon>> = {
++  'settings-cog': IconSettings
++}
+diff --git a/apps/desktop/src/lib/ui-preferences/keys.ts b/apps/desktop/src/lib/ui-preferences/keys.ts
+index 13f41f92e1..12cfd89f76 100644
+--- a/apps/desktop/src/lib/ui-preferences/keys.ts
++++ b/apps/desktop/src/lib/ui-preferences/keys.ts
+@@ -28,6 +28,8 @@ const SHARED_KEYS: ReadonlySet<string> = new Set([
+   'hermes.desktop.chat-text-scale.v1',
+   'hermes.desktop.edgeHoverReveal.v1',
+   'hermes.desktop.interfaceMode.v1',
++  'hermes.desktop.mobileLook.v1',
++  'hermes.desktop.mobileRail.v1',
+   'hermes.desktop.portalAccent.v1',
+   'hermes.desktop.portalArtwork.v1',
+   'hermes.desktop.portalDensity.v1',
+diff --git a/apps/desktop/src/main.tsx b/apps/desktop/src/main.tsx
+index 1c4aa8d546..14caa04728 100644
+--- a/apps/desktop/src/main.tsx
++++ b/apps/desktop/src/main.tsx
+@@ -2,6 +2,8 @@
+ import './styles.css'
+ // The redesign's tokens: after styles.css, whose `:root.dark` rules they tie on specificity.
+ import './app/redesign/tokens/index.css'
++// The Mobile look (store/mobile-look.ts): scoped to [data-look='mobile'], inert when it is off.
++import './app/redesign/mobile-look.css'
+ // Install the loopback browser host before any store/App modules evaluate.
+ // Electron preload remains authoritative when its bridge already exists.
+ import './lib/browser-desktop-bridge-install'
+diff --git a/apps/desktop/src/store/mobile-look.test.ts b/apps/desktop/src/store/mobile-look.test.ts
+new file mode 100644
+index 0000000000..b7a8118103
+--- /dev/null
++++ b/apps/desktop/src/store/mobile-look.test.ts
+@@ -0,0 +1,100 @@
++// @vitest-environment jsdom
++import { afterEach, expect, it, vi } from 'vitest'
++
++const KEY = 'hermes.desktop.mobileLook.v1'
++
++/** One page load: the store reads what this browser kept. */
++async function load(stored?: string) {
++  window.localStorage.clear()
++
++  if (stored !== undefined) {
++    window.localStorage.setItem(KEY, stored)
++  }
++
++  vi.resetModules()
++
++  return import('./mobile-look')
++}
++
++const root = () => window.document.createElement('html')
++
++afterEach(() => window.localStorage.clear())
++
++it('leaves the desktop unchanged until Mobile look is enabled', async () => {
++  for (const stored of [undefined, 'off', 'maybe']) {
++    const { $mobileLook, installMobileLookAttribute } = await load(stored)
++    const html = root()
++    installMobileLookAttribute(html)
++    expect($mobileLook.get()).toBe(false)
++    expect(html.dataset.look).toBeUndefined()
++  }
++})
++
++it('opens Mobile look without the rail and restores the desktop when switched off', async () => {
++  const { installMobileLookAttribute, installMobileRailAttribute, setMobileLook } = await load()
++  const html = root()
++  installMobileLookAttribute(html)
++  installMobileRailAttribute(html)
++  setMobileLook(true)
++  expect(html.dataset.look).toBe('mobile')
++  expect(html.dataset.rail).toBe('hidden')
++  expect(window.localStorage.getItem(KEY)).toBe('on')
++  setMobileLook(false)
++  expect(html.dataset.look).toBeUndefined()
++  expect(window.localStorage.getItem(KEY)).toBeNull()
++})
++
++it('restores an enabled Mobile look on launch', async () => {
++  const { $mobileLook, installMobileLookAttribute } = await load('on')
++  const html = root()
++  installMobileLookAttribute(html)
++
++  expect($mobileLook.get()).toBe(true)
++  expect(html.dataset.look).toBe('mobile')
++})
++
++const RAIL_KEY = 'hermes.desktop.mobileRail.v1'
++
++it('remembers an explicit choice to show the icon rail', async () => {
++  window.localStorage.clear()
++  window.localStorage.setItem(RAIL_KEY, 'on')
++  vi.resetModules()
++  const { $mobileRail, installMobileRailAttribute } = await import('./mobile-look')
++  const html = root()
++  installMobileRailAttribute(html)
++
++  expect($mobileRail.get()).toBe(true)
++  expect(html.dataset.rail).toBeUndefined()
++  expect(html.dataset.railMotion).toBeUndefined()
++})
++
++it('hides the rail, remembers it, and animates only the switch, not the launch', async () => {
++  vi.useFakeTimers()
++
++  try {
++    window.localStorage.clear()
++    window.localStorage.setItem(RAIL_KEY, 'off')
++    vi.resetModules()
++    const { installMobileRailAttribute, setMobileRail } = await import('./mobile-look')
++    const html = root()
++    installMobileRailAttribute(html)
++
++    // A launch with the rail already off paints it hidden at once.
++    expect(html.dataset.rail).toBe('hidden')
++    expect(html.dataset.railMotion).toBeUndefined()
++
++    setMobileRail(true)
++    expect(html.dataset.rail).toBeUndefined()
++    expect(html.dataset.railMotion).toBe('')
++    expect(window.localStorage.getItem(RAIL_KEY)).toBe('on')
++
++    vi.advanceTimersByTime(500)
++    expect(html.dataset.railMotion).toBeUndefined()
++
++    setMobileRail(false)
++    expect(html.dataset.rail).toBe('hidden')
++    expect(window.localStorage.getItem(RAIL_KEY)).toBeNull()
++  } finally {
++    vi.useRealTimers()
++  }
++})
+diff --git a/apps/desktop/src/store/mobile-look.ts b/apps/desktop/src/store/mobile-look.ts
+new file mode 100644
+index 0000000000..bb1d2f9fb7
+--- /dev/null
++++ b/apps/desktop/src/store/mobile-look.ts
+@@ -0,0 +1,76 @@
++/**
++ * The redesign's Mobile look: the desktop chat dressed like Hermes on iOS (flat neutral canvas,
++ * round floating chrome buttons, agents with their chats on a tree line, and a pill composer that
++ * opens into a card with the model row under the draft when it takes focus). Opt-in; turning
++ * it off restores the redesign's own look exactly. Saved and painted like ./portal-sidebar-style.ts:
++ * a machine-level UI preference mirrored as `data-look="mobile"` on `<html>` (absent when off), read
++ * by `app/redesign/mobile-look.css`.
++ */
++
++import { persistentAtom } from '@/lib/persisted'
++
++export const $mobileLook = persistentAtom<boolean>('hermes.desktop.mobileLook.v1', false, {
++  decode: raw => raw === 'on',
++  encode: value => (value ? 'on' : null)
++})
++
++export function setMobileLook(on: boolean): void {
++  $mobileLook.set(on)
++}
++
++/**
++ * The Mobile look's icon rail (the thin left column of destinations: Chats, Agents, Notifications,
++ * Settings…). Hidden by default; with the rail off, the rail slides away, the chats list moves into its place
++ * and Settings becomes a round gear at the chats list's top left, as in Hermes on iPhone. Mirrored as
++ * `data-rail="hidden"` on `<html>` while the Mobile look is on; only the look's CSS reads it.
++ */
++export const $mobileRail = persistentAtom<boolean>('hermes.desktop.mobileRail.v1', false, {
++  decode: raw => raw === 'on',
++  encode: value => (value ? 'on' : null)
++})
++
++export function setMobileRail(shown: boolean): void {
++  $mobileRail.set(shown)
++}
++
++/** How long `data-rail-motion` stays on <html> after a switch, so only the switch animates the rail
++ *  (a drag of the rail's edge keeps tracking the pointer with no lag). */
++const RAIL_MOTION_MS = 420
++
++/** main.tsx, before first render: mirror the rail choice onto `<html>`; later switches animate. */
++export function installMobileRailAttribute(root: HTMLElement = document.documentElement): () => void {
++  let first = true
++  let timer: ReturnType<typeof setTimeout> | undefined
++
++  const stop = $mobileRail.subscribe(shown => {
++    if (!first) {
++      clearTimeout(timer)
++      root.dataset.railMotion = ''
++      timer = setTimeout(() => delete root.dataset.railMotion, RAIL_MOTION_MS)
++    }
++
++    first = false
++
++    if (shown) {
++      delete root.dataset.rail
++    } else {
++      root.dataset.rail = 'hidden'
++    }
++  })
++
++  return () => {
++    stop()
++    clearTimeout(timer)
++  }
++}
++
++/** main.tsx, before first render: mirror the choice onto `<html>` and follow every change. */
++export function installMobileLookAttribute(root: HTMLElement = document.documentElement): () => void {
++  return $mobileLook.subscribe(on => {
++    if (on) {
++      root.dataset.look = 'mobile'
++    } else {
++      delete root.dataset.look
++    }
++  })
++}
