@@ -4,7 +4,7 @@ Give Hermes Desktop an iPhone-inspired sidebar and composer. Switch between the 
 
 ## Install on an Apple Silicon Mac
 
-This preview works with a Git checkout of Hermes Desktop at either supported revision below. It requires the existing Hermes build tools. No GitHub account is required.
+This preview works with a Git checkout of Hermes Desktop at a supported revision below. It requires the existing Hermes build tools. No GitHub account is required.
 
 Save your work, quit Hermes Desktop and run this command in Terminal.
 
@@ -24,6 +24,7 @@ The switches take effect immediately. Turning Mobile look off leaves the extensi
 
 | Hermes revision | Verification |
 | --- | --- |
+| `064c0c9df2` | Packaged on Apple Silicon, full UI tests, sidebar and Settings verified in the app |
 | `a6a705983d` | Packaged on Apple Silicon, toggle and rail verified in the app |
 | `5ed9f859d0` | Patch round trip and focused source tests |
 

@@ -18,6 +18,7 @@ main() {
   case "$revision" in
     5ed9f859d02d6cf711a23576700905dc7d913ae4) digest=cf6a2c81726863d3ad33a964f2c4c96574b70759f1a582e78a4a414527940107 ;;
     a6a705983d77be85fa50121eb5f7768f4f6c321d) digest=b9982a4952ab1bcd6fee16786f49f3885640f6f9fa4ed49fed6d965b322f2d2d ;;
+    064c0c9df2d1df27a813b5978bcd11fd757dcb2d) digest=72fe7d63210a944a78efce3292c693ddcfe69bd2474622984c7ffdfd7db7b696 ;;
     *) fail "Unsupported Hermes revision $revision. No changes made." ;;
   esac
   file="patches/${revision:0:10}.patch"
@@ -34,7 +35,7 @@ main() {
     patch="$here/$file"
   else
     repo=thefullctx/hermes-mobile-look
-    ref=394e55dbeb80077dcde52f36067280edbbfdf1d5
+    ref=ae52eee903181c5d24e4006f18cb860daafc114c
     tmp=$(mktemp "${TMPDIR:-/tmp}/hermes-mobile-look.XXXXXXXX")
     patch=$tmp
     if ! curl -fsSL "https://raw.githubusercontent.com/$repo/$ref/$file" -o "$patch" 2>/dev/null; then
